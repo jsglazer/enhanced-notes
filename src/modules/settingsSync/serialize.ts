@@ -42,6 +42,7 @@ const SETTINGS_PAYLOAD_VERSION = 1;
  *                             overwrite the receiving machine's identity and
  *                             its "last applied" watermark, which is how we
  *                             avoid re-prompting in a loop.
+ *  - `server.`                the local endpoints' secret and absolute folders.
  */
 const EXCLUDED_KEYS = [
   "syncNoteIds",
@@ -50,6 +51,7 @@ const EXCLUDED_KEYS = [
   "linkCreator.recentNotes",
   "latestTourVersion",
   "settingsSync.",
+  "server.",
 ];
 
 function isSyncablePref(relKey: string): boolean {

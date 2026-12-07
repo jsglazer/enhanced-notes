@@ -87,7 +87,7 @@ function initTable() {
 
       for (const column of columns) {
         const span = document.createElement("span");
-        // @ts-ignore
+        // @ts-ignore column type lacks className
         span.className = `cell ${column?.className}`;
         const cellData = rowData[column.dataKey as keyof typeof rowData];
         span.textContent = cellData;

@@ -118,7 +118,7 @@ export async function showSyncManager() {
         div.classList.toggle("focused", selection.focused === index);
         for (const column of columns) {
           const span = managerDoc.createElement("span");
-          // @ts-ignore
+          // @ts-ignore column type lacks className
           span.className = `cell ${column?.className || ""}`;
           span.textContent = String(
             row?.[column.dataKey as keyof SyncDataType] || "",
@@ -443,10 +443,13 @@ async function linkExistingFile() {
     if (selected.value === 1) {
       // File wins: import it, then re-export so the file gains the front matter
       // it was missing (mirrors the toImport branch of the sync loop).
-      await addon.api.$import.fromMD(jointPath(dir, filename), {
-        noteId: noteItem.id,
-        ignoreVersion: true,
-      });
+      const imported = await addon.api.$import.fromMD(
+        jointPath(dir, filename),
+        { noteId: noteItem.id, ignoreVersion: true },
+      );
+      if (!imported) {
+        throw new Error("the file could not be read");
+      }
     }
     await addon.api.$export.syncMDBatch(dir, [noteItem.id]);
   } catch (e) {

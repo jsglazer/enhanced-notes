@@ -12,7 +12,7 @@ export function patchNoteEditorCE(win: _ZoteroTypes.MainWindow) {
     "setBottomPlaceholderHeight",
     (origin) =>
       function (this: unknown, height: number | null = null) {
-        // @ts-ignore
+        // @ts-ignore `this` is the patched note-editor element
         const noteEditor = this as any;
 
         if (!noteEditor.tabID) {

@@ -1,5 +1,6 @@
 import { EditorState, Plugin, PluginKey } from "prosemirror-state";
 import { Popup } from "./popup";
+import { sanitizePreviewHTML } from "./sanitizePreview";
 
 export { initLinkPreviewPlugin, LinkPreviewOptions };
 
@@ -10,12 +11,24 @@ declare const _currentEditorInstance: {
 interface LinkPreviewOptions {
   setPreviewContent: (
     link: string,
-    setContent: (content: string) => void,
+    /** `content` is untrusted HTML, or plain text when `isError` is set. */
+    setContent: (content: string, isError?: boolean) => void,
   ) => void;
 
   openURL: (url: string) => void;
 
   previewType: "hover" | "ctrl" | "disable";
+}
+
+function log(...args: unknown[]) {
+  if (__env__ === "development") console.log(...args);
+}
+
+function createErrorMessage(message: string) {
+  const p = document.createElement("p");
+  p.style.color = "red";
+  p.textContent = message;
+  return p;
 }
 
 class PluginState {
@@ -126,7 +139,7 @@ class PluginState {
   }
 
   _openPopup() {
-    console.log("Enter Link Preview", this.currentLink, this.options);
+    log("Enter Link Preview", this.currentLink, this.options);
     document.querySelectorAll(".link-preview").forEach((el) => el.remove());
     this.popup = new Popup(document, "link-preview", [
       document.createRange().createContextualFragment(`
@@ -153,12 +166,19 @@ class PluginState {
 
     this.popup.layoutPopup(this);
 
-    this.options.setPreviewContent(this.currentLink!, (content: string) => {
-      this.popup?.popup.append(
-        document.createRange().createContextualFragment(content),
+    const popup = this.popup;
+    this.options.setPreviewContent(this.currentLink!, (content, isError) => {
+      if (this.popup !== popup) {
+        // Closed, or reopened for another link, while the content was loading.
+        return;
+      }
+      popup.popup.append(
+        isError
+          ? createErrorMessage(content)
+          : sanitizePreviewHTML(content, document),
       );
-      this.popup!.container.style.removeProperty("display");
-      this.popup?.layoutPopup(this);
+      popup.container.style.removeProperty("display");
+      popup.layoutPopup(this);
     });
 
     this.popup.container.addEventListener("mouseleave", () => {
@@ -182,7 +202,7 @@ class PluginState {
 
   tryClosePopup() {
     setTimeout(() => {
-      console.log("Close Link Preview", this.currentLink, this.popup?.hasHover);
+      log("Close Link Preview", this.currentLink, this.popup?.hasHover);
       if (this.hasHover || this.popup?.hasHover) {
         return;
       }
@@ -206,7 +226,7 @@ function initLinkPreviewPlugin(
   options: LinkPreviewOptions,
 ) {
   const core = _currentEditorInstance._editorCore;
-  console.log("Init BN Link Preview Plugin");
+  log("Init BN Link Preview Plugin");
   const key = new PluginKey("linkPreviewPlugin");
   return [
     ...plugins,

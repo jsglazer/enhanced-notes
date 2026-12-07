@@ -64,7 +64,7 @@ const DEFAULT_TEMPLATES = <NoteTemplate[]>[
     // trimmed by getMDFileName; output is a bare filename.
     name: "[ExportMDFileNameV2]",
     text: `<!--liquid-->
-{%- if note.citekey != blank -%}{{ note.citekey }}.md{%- else -%}{{ note.title | sanitize_filename }}-{{ note.key }}.md{%- endif -%}`,
+{%- if note.citekey != blank -%}{{ note.citekey | sanitize_filename }}.md{%- else -%}{{ note.title | sanitize_filename }}-{{ note.key }}.md{%- endif -%}`,
   },
   {
     // Liquid passthrough (U4). NOT markdown — the output stays raw Markdown for
@@ -121,3 +121,17 @@ const DEFAULT_TEMPLATES = <NoteTemplate[]>[
 ## References`,
   },
 ];
+
+/**
+ * Earlier shipped texts of defaults that changed for safety without a new name.
+ * A stored template is only re-seeded when it is missing, so `initTemplates`
+ * upgrades a stored copy that still equals one of these; a template the user
+ * has edited never matches and is left alone.
+ */
+export const SUPERSEDED_DEFAULTS: Record<string, string[]> = {
+  // Before 1.0.113 the cite key went into the filename unsanitized.
+  "[ExportMDFileNameV2]": [
+    `<!--liquid-->
+{%- if note.citekey != blank -%}{{ note.citekey }}.md{%- else -%}{{ note.title | sanitize_filename }}-{{ note.key }}.md{%- endif -%}`,
+  ],
+};

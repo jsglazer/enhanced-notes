@@ -29,7 +29,7 @@ function updateTitle() {
 }
 
 function getItem() {
-  // @ts-ignore
+  // @ts-ignore custom element member missing from the types
   return document.querySelector("bn-workspace")?.item as Zotero.Item;
 }
 

@@ -5,10 +5,6 @@ import { SyncDataType } from "./modules/sync/managerWindow";
 import hooks from "./hooks";
 import api from "./api";
 import { createZToolkit } from "./utils/ztoolkit";
-import { WorkerRpc } from "./utils/workerRpc";
-import type { handlers as parsingHandlers } from "./extras/parsingWorker";
-import type { handlers as relationHandlers } from "./extras/relationWorker";
-import type { handlers as convertHandlers } from "./extras/convertWorker/main";
 
 class Addon {
   public data: {
@@ -29,7 +25,6 @@ class Addon {
     };
     sync: {
       data?: KVStore;
-      lock: boolean;
       manager: {
         window?: Window;
         tableHelper?: VirtualizedTableHelper;
@@ -71,15 +66,6 @@ class Addon {
         data: Record<string, any>;
       };
     };
-    relation: {
-      server?: WorkerRpc<typeof relationHandlers>;
-    };
-    parsing: {
-      server?: WorkerRpc<typeof parsingHandlers>;
-    };
-    convert: {
-      server?: WorkerRpc<typeof convertHandlers>;
-    };
     imageCache: Record<number, string>;
     hint: {
       silent: boolean;
@@ -94,7 +80,6 @@ class Addon {
       pdf: { promise: undefined },
     },
     sync: {
-      lock: false,
       manager: {
         data: [],
         columnAscending: true,
@@ -126,9 +111,6 @@ class Addon {
         data: {},
       },
     },
-    relation: {},
-    parsing: {},
-    convert: {},
     imageCache: {},
     hint: {
       silent: false,

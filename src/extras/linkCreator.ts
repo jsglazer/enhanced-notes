@@ -56,7 +56,7 @@ function init() {
   io = window.arguments[0];
 
   if (!io.deferred) {
-    // @ts-ignore
+    // @ts-ignore wrappedJSObject is untyped
     io = io.wrappedJSObject;
   }
 

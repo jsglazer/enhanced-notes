@@ -4,6 +4,7 @@ import { getPref, setPref } from "../../utils/prefs";
 import { config } from "../../../package.json";
 import { fileExists, formatPath, jointPath } from "../../utils/str";
 import { getMetaField } from "../../utils/meta";
+import { isPlainFilename } from "../../utils/paths";
 import { buildNoteModel } from "../template/model";
 
 export {
@@ -133,7 +134,11 @@ function getMDStatusFromContent(contentRaw: string): MDStatus {
   if (result) {
     ret.content = contentRaw.slice(result[0].length);
     try {
-      ret.meta = YAML.parse(result[1]);
+      const meta = YAML.parse(result[1]);
+      // An empty or scalar block (`---\n\n---`) is front matter without fields.
+      // Storing its null here would read as "no such file" and stop the sync.
+      ret.meta =
+        meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
     } catch (e) {
       ztoolkit.log(e);
     }
@@ -141,6 +146,10 @@ function getMDStatusFromContent(contentRaw: string): MDStatus {
   return ret;
 }
 
+/**
+ * Read a Markdown file. `meta === null` means the file is missing or could not
+ * be read, in which case `content` is NOT the file's content: never import it.
+ */
 async function getMDStatus(
   source: Zotero.Item | number | string,
 ): Promise<MDStatus> {
@@ -190,6 +199,11 @@ async function getMDFileName(noteId: number, _searchDir?: string) {
     { note: await buildNoteModel(noteItem), now: new Date() },
   );
   const filename = (liquidOut ?? "").trim();
+  if (filename && !isPlainFilename(filename)) {
+    // A path in the name would put the file outside the chosen folder.
+    ztoolkit.log("export filename rejected", filename);
+    return `${noteItem.key}.md`;
+  }
   return filename || `${noteItem.key}.md`;
 }
 

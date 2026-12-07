@@ -128,7 +128,7 @@ function renderAnnotationPieces(
 
       // Note: integration.js` uses `Zotero.Cite.System.prototype.retrieveItem`,
       // which produces a little bit different CSL JSON
-      // @ts-ignore
+      // @ts-ignore missing from zotero-types
       const itemData = Zotero.Utilities.Item.itemToCSLJSON(parentItem);
       if (!skipEmbeddingItemData) {
         citationItem.itemData = itemData;

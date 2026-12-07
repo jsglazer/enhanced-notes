@@ -65,7 +65,7 @@ class WorkspaceTab implements VirtualWorkspace {
 
   constructor(tabID: string) {
     this.uid = tabID;
-    // @ts-ignore
+    // @ts-ignore the plugin instance is not part of the Zotero type
     this._addon = Zotero[config.addonInstance];
   }
 
@@ -127,7 +127,7 @@ class WorkspaceTab implements VirtualWorkspace {
     if (typeof width === "number") {
       outlineContainer.style.width = `${width}px`;
     }
-    // @ts-ignore
+    // @ts-ignore custom element member missing from the types
     this._tabContent.sidebarWidth = param;
     win.Zotero_Tabs.updateSidebarLayout({ width: param });
     win.ZoteroContextPane.update();

@@ -14,6 +14,18 @@ pref("__prefsPrefix__.sync.background", true);
 // file's mtime. 0 disables the guard.
 pref("__prefsPrefix__.sync.externalEditQuietSeconds", 15);
 
+// Let syncing (not imports you start yourself) download remote images and read
+// images from outside the vault. Off, such an image stays a plain link.
+pref("__prefsPrefix__.sync.importExternalImages", false);
+
+// Local HTTP endpoints (/enhanced-notes/link, /enhanced-notes/tag).
+// Optional shared secret: when set, callers must send it in the
+// X-Enhanced-Notes-Token header.
+pref("__prefsPrefix__.server.token", "");
+// Extra folders /link accepts files from, separated by ";". Folders that
+// already hold a synced note are always accepted.
+pref("__prefsPrefix__.server.linkFolders", "");
+
 pref("__prefsPrefix__.autoAnnotation", false);
 
 pref("__prefsPrefix__.insertLinkPosition", "end");

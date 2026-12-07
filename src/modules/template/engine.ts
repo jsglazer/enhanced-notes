@@ -28,7 +28,18 @@ function getEngine(): Liquid {
   }
   // strictVariables/strictFilters default to false: an unknown variable renders
   // empty rather than aborting the whole note — templates are documents.
-  engine = new Liquid();
+  //
+  // The export templates render inside the background sync loop, so a runaway
+  // template must fail rather than hang Zotero on every tick. The time limit is
+  // wall-clock and includes waiting for the `md` filter's worker, hence the
+  // generous value. `templates: {}` makes include/render/layout look in an
+  // empty in-memory map instead of loading files.
+  engine = new Liquid({
+    parseLimit: 1_000_000,
+    renderLimit: 10_000,
+    memoryLimit: 20_000_000,
+    templates: {},
+  });
   for (const [name, fn] of Object.entries(CUSTOM_FILTERS)) {
     engine.registerFilter(
       name,

@@ -125,16 +125,13 @@ class PluginState {
         const { pos } = $from;
         const table = state.schema.nodes.table.createAndFill(
           {},
-          Array.from(
-            { length: rows },
-            () =>
-              state.schema.nodes.table_row.createAndFill(
-                {},
-                Array.from(
-                  { length: cols },
-                  () => state.schema.nodes.table_cell.createAndFill()!,
-                ),
-              )!,
+          Array.from({ length: rows }, () =>
+            state.schema.nodes.table_row.createAndFill(
+              {},
+              Array.from({ length: cols }, () =>
+                state.schema.nodes.table_cell.createAndFill()!,
+              ),
+            )!,
           ),
         )!;
         tr.replaceWith(pos, pos, table);
@@ -455,10 +452,16 @@ class PluginState {
         if (matchedIndex >= 0) {
           // Change the matched part to bold
           const title = command.title!;
-          item.querySelector(".popup-item-title")!.innerHTML =
-            title.slice(0, matchedIndex) +
-            `<b>${title.slice(matchedIndex, matchedIndex + value.length)}</b>` +
-            title.slice(matchedIndex + value.length);
+          const matchEnd = matchedIndex + value.length;
+          const bold = document.createElement("b");
+          bold.textContent = title.slice(matchedIndex, matchEnd);
+          item
+            .querySelector(".popup-item-title")!
+            .replaceChildren(
+              title.slice(0, matchedIndex),
+              bold,
+              title.slice(matchEnd),
+            );
         }
       }
       this._selectCommand(itemIndex);

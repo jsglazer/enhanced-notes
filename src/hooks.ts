@@ -1,7 +1,10 @@
 import { config } from "../package.json";
 import { initLocale, getString } from "./utils/locale";
 import { registerPrefsWindow } from "./modules/preferenceWindow";
-import { registerNoteLinkProxyHandler } from "./modules/noteLink";
+import {
+  registerNoteLinkProxyHandler,
+  unregisterNoteLinkProxyHandler,
+} from "./modules/noteLink";
 import {
   registerEditorInstanceHook,
   unregisterEditorInstanceHook,
@@ -27,7 +30,10 @@ import {
   registerColorLabelsEndpoint,
   unregisterColorLabelsEndpoint,
 } from "./modules/colorLabelsServer";
-import { registerTagEndpoint, unregisterTagEndpoint } from "./modules/tagServer";
+import {
+  registerTagEndpoint,
+  unregisterTagEndpoint,
+} from "./modules/tagServer";
 import {
   registerLinkEndpoint,
   unregisterLinkEndpoint,
@@ -51,7 +57,11 @@ import { createZToolkit } from "./utils/ztoolkit";
 import { waitUtilAsync } from "./utils/wait";
 import { initSyncList } from "./modules/sync/api";
 import { getFocusedWindow } from "./utils/window";
-import { closeRelationServer } from "./utils/relation";
+import {
+  cancelNoteLinkRelationUpdates,
+  closeRelationServer,
+  scheduleNoteLinkRelationUpdate,
+} from "./utils/relation";
 import { showUserGuide } from "./modules/userGuide";
 import { refreshTemplatesInNote } from "./modules/template/refresh";
 import { closeParsingServer } from "./utils/parsing";
@@ -115,6 +125,8 @@ async function onStartup() {
 
   setSyncing();
 
+  registerNotify(["tab", "item", "item-tag"]);
+
   await Promise.all(Zotero.getMainWindows().map(onMainWindowLoad));
 
   // For testing
@@ -133,8 +145,6 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
 
   // Create ztoolkit for every window
   addon.data.ztoolkit = createZToolkit();
-
-  registerNotify(["tab", "item", "item-tag"], win);
 
   initTemplates();
 
@@ -184,13 +194,18 @@ function onShutdown(): void {
 
   step("unregisterSettingsSync", () => unregisterSettingsSync());
 
+  step("cancelNoteLinkRelationUpdates", () => cancelNoteLinkRelationUpdates());
   step("closeRelationServer", () => closeRelationServer());
   step("closeParsingServer", () => closeParsingServer());
   step("closeConvertServer", () => closeConvertServer());
 
   // Tear down the global item observer — no pluginID, so Zotero won't auto-
-  // unregister it, and its window-unload listener doesn't fire on an uninstall.
+  // unregister it.
   step("unregisterNotify", () => unregisterNotify());
+
+  step("unregisterNoteLinkProxyHandler", () =>
+    unregisterNoteLinkProxyHandler(),
+  );
 
   step("unregisterEditorInstanceHook", () => unregisterEditorInstanceHook());
 
@@ -266,7 +281,7 @@ async function onNotify(
         reason: "item-modify",
       });
       for (const item of modifiedNotes) {
-        await addon.api.relation.updateNoteLinkRelation(item.id);
+        scheduleNoteLinkRelationUpdate(item.id);
       }
     }
   }
@@ -344,8 +359,7 @@ async function onOpenNote<K extends keyof OpenNoteReturns>(
       mode = "preview" as K;
       workspaceUID = (
         currentWindow.document.querySelector("bn-workspace") as
-          | HTMLElement
-          | undefined
+          HTMLElement | undefined
       )?.dataset.uid;
     } else {
       mode = "tab" as K;

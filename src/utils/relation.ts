@@ -1,29 +1,39 @@
 import { config } from "../../package.json";
 import { getNoteLinkParams } from "./link";
 import type { handlers } from "../extras/relationWorker";
+import { createKeyedDebounce } from "./debounceByKey";
+import { createLazyServer } from "./lazyServer";
 import { WorkerRpc } from "./workerRpc";
 
-function closeRelationServer() {
-  if (addon.data.relation.server) {
-    addon.data.relation.server.terminate();
-    addon.data.relation.server = undefined;
-  }
-}
-
-async function getRelationServer(): Promise<WorkerRpc<typeof handlers>> {
-  if (!addon.data.relation.server) {
-    const server = new WorkerRpc<typeof handlers>(
+const relationServer = createLazyServer(
+  () =>
+    new WorkerRpc<typeof handlers>(
       `chrome://${config.addonRef}/content/scripts/relationWorker.js`,
       { name: "relationWorker" },
-    );
-    await server.ready();
-    addon.data.relation.server = server;
-  }
+    ),
+);
+const getRelationServer = relationServer.get;
+const closeRelationServer = relationServer.close;
 
-  return addon.data.relation.server!;
-}
+/**
+ * Rebuilding a note's link relations re-parses the whole note, and the editor
+ * saves every few seconds while you type. Wait until the note has settled.
+ */
+const RELATION_UPDATE_DELAY = 3000;
+const relationUpdates = createKeyedDebounce<number>(
+  (noteID) => updateNoteLinkRelation(noteID),
+  RELATION_UPDATE_DELAY,
+  (e) => ztoolkit.log("updateNoteLinkRelation failed", e),
+);
+const scheduleNoteLinkRelationUpdate = relationUpdates.schedule;
+const cancelNoteLinkRelationUpdates = relationUpdates.cancelAll;
 
-export { getRelationServer, closeRelationServer };
+export {
+  getRelationServer,
+  closeRelationServer,
+  scheduleNoteLinkRelationUpdate,
+  cancelNoteLinkRelationUpdates,
+};
 
 export {
   updateNoteLinkRelation,
@@ -37,6 +47,10 @@ export {
 async function updateNoteLinkRelation(noteID: number) {
   ztoolkit.log("updateNoteLinkRelation", noteID);
   const note = Zotero.Items.get(noteID);
+  if (!note) {
+    // Deleted while a debounced update was waiting.
+    return;
+  }
   const affectedNoteIDs = new Set([noteID]);
   const fromLibID = note.libraryID;
   const fromKey = note.key;
@@ -78,7 +92,7 @@ async function updateNoteLinkRelation(noteID: number) {
     affectedNoteIDs.add(item.id);
   }
   Zotero.Notifier.trigger(
-    // @ts-ignore
+    // @ts-ignore custom notifier event
     "updateBNRelation",
     "item",
     Array.from(affectedNoteIDs),

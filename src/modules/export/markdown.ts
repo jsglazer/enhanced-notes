@@ -1,5 +1,6 @@
 import { showHintWithLink } from "../../utils/hint";
 import { getPref } from "../../utils/prefs";
+import { bodyMatches } from "../sync/compare";
 import {
   fileExists,
   formatPath,
@@ -51,10 +52,41 @@ function normalizeForCompare(text: string) {
   return (masked + text.slice(frontMatter[0].length)).trimEnd();
 }
 
+/** mtime for the sync stat-gate; 0 (= always do a full compare) if unknown. */
+async function getMtime(filePath: string): Promise<number> {
+  try {
+    return (await IOUtils.stat(filePath)).lastModified || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/** The file's current text, or undefined when it is missing or unreadable. */
+async function readIfExists(filePath: string): Promise<string | undefined> {
+  try {
+    if (await fileExists(filePath)) {
+      return (await Zotero.File.getContentsAsync(filePath, "utf-8")) as string;
+    }
+  } catch (e) {
+    ztoolkit.log("syncMDBatch could not read existing file", filePath, e);
+  }
+  return undefined;
+}
+
+/**
+ * Export notes to their synced files and record the new sync baseline.
+ *
+ * A file that changes while its note is being converted is left untouched and
+ * its baseline is not advanced, so the next pass sees both sides as changed and
+ * merges them. `expectedBodies` extends that protection back to when the caller
+ * decided to export: the front-matter-stripped body each file held then, or
+ * null if there was no file.
+ */
 export async function syncMDBatch(
   saveDir: string,
   noteIds: number[],
   metaList?: Record<string, any>[],
+  expectedBodies: Record<number, string | null> = {},
 ) {
   const noteItems = Zotero.Items.get(noteIds);
   await IOUtils.makeDirectory(saveDir);
@@ -68,8 +100,7 @@ export async function syncMDBatch(
   if (hasImage) {
     await IOUtils.makeDirectory(attachmentsDir);
   }
-  let i = 0;
-  for (const noteItem of noteItems) {
+  for (const [i, noteItem] of noteItems.entries()) {
     // Reuse the note's already-assigned filename so a re-sync never renames or
     // re-collides the file. Only derive a name for a note that isn't linked yet
     // — and make it unique within saveDir so multiple notes on one item don't
@@ -81,16 +112,14 @@ export async function syncMDBatch(
     const filePath = jointPath(saveDir, filename);
 
     // U23: read what's on disk once — it serves two purposes below.
-    let existingContent: string | undefined;
-    try {
-      if (await fileExists(filePath)) {
-        existingContent = (await Zotero.File.getContentsAsync(
-          filePath,
-          "utf-8",
-        )) as string;
-      }
-    } catch (e) {
-      ztoolkit.log("syncMDBatch could not read existing file", filePath, e);
+    const existingContent = await readIfExists(filePath);
+    const existingBody =
+      existingContent === undefined
+        ? undefined
+        : addon.api.sync.getMDStatusFromContent(existingContent).content;
+    if (!bodyMatches(expectedBodies[noteItem.id], existingBody)) {
+      ztoolkit.log("syncMDBatch: file changed since the compare", filePath);
+      continue;
     }
 
     // U23: never drop front matter the user wrote. `note2md` merges any
@@ -108,6 +137,10 @@ export async function syncMDBatch(
         undefined;
     }
 
+    // Hash the exact HTML being converted. An edit made during the conversion
+    // must still count as unsynced afterwards. (`note2md` reads the note before
+    // its first await, so both see the same text.)
+    const noteHTML = noteItem.getNote();
     const content = await addon.api.convert.note2md(noteItem, saveDir, {
       keepNoteLink: false,
       withYAMLHeader: true,
@@ -135,20 +168,23 @@ export async function syncMDBatch(
     const unchanged =
       existingContent !== undefined &&
       normalizeForCompare(existingContent) === normalizeForCompare(content);
+    // Taken before the re-read: if the file changes after it, the recorded
+    // mtime won't match and the next pass does a full compare.
+    let mdModified = await getMtime(filePath);
+    if (
+      (await readIfExists(filePath)) !== existingContent ||
+      (existingContent === undefined && (await fileExists(filePath)))
+    ) {
+      ztoolkit.log("syncMDBatch: file changed during export", filePath);
+      continue;
+    }
     if (!unchanged) {
       await writeNoteFile(filePath, content);
+      mdModified = await getMtime(filePath);
     }
     // Baseline the compare against what is actually ON DISK, so a skipped write
     // doesn't leave the next tick reporting a difference forever.
     const onDisk = unchanged ? (existingContent as string) : content;
-    // Record the freshly-written file's mtime so the sync stat-gate can skip
-    // re-reading this file next cycle while it stays unchanged.
-    let mdModified = 0;
-    try {
-      mdModified = (await IOUtils.stat(filePath)).lastModified || 0;
-    } catch (e) {
-      ztoolkit.log("syncMDBatch stat after write failed", e);
-    }
     // Front-matter-stripped body = the agreed state at this sync. Stored as the
     // diff3 common ancestor (U2b) and hashed for the stat-gate.
     const baseMd = addon.api.sync.getMDStatusFromContent(onDisk).content;
@@ -157,11 +193,10 @@ export async function syncMDBatch(
       filename,
       itemID: noteItem.id,
       md5: Zotero.Utilities.Internal.md5(baseMd, false),
-      noteMd5: Zotero.Utilities.Internal.md5(noteItem.getNote(), false),
+      noteMd5: Zotero.Utilities.Internal.md5(noteHTML, false),
       lastsync: new Date().getTime(),
       mdModified,
       baseMd,
     });
-    i += 1;
   }
 }

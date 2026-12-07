@@ -13,6 +13,9 @@ declare namespace _ZoteroTypes {
       "sync.autoSyncLinkedNotes": boolean;
       "sync.background": boolean;
       "sync.externalEditQuietSeconds": number;
+      "sync.importExternalImages": boolean;
+      "server.token": string;
+      "server.linkFolders": string;
       "autoAnnotation": boolean;
       "insertLinkPosition": string;
       "workspace.outline.expandLevel": number;

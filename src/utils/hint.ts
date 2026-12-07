@@ -28,10 +28,10 @@ async function showHintWithLink(
   progress.addDescription(`<a href="https://zotero.org">${linkText}</a>`);
 
   await waitUtilAsync(() =>
-    // @ts-ignore
+    // @ts-ignore private ProgressWindow fields
     Boolean(progress.lines && progress.lines[0]._itemText),
   );
-  // @ts-ignore
+  // @ts-ignore private ProgressWindow fields
   progress.lines[0]._hbox.ownerDocument
     .querySelector("label[href]")
     .addEventListener("click", async (ev: MouseEvent) => {
@@ -48,7 +48,7 @@ function showRestartHint() {
     ps.BUTTON_POS_0! * ps.BUTTON_TITLE_IS_STRING! +
     ps.BUTTON_POS_1! * ps.BUTTON_TITLE_IS_STRING!;
   const index = ps.confirmEx(
-    // @ts-ignore
+    // @ts-ignore openWindow/confirmEx accept a null parent; the types do not
     null,
     Zotero.getString("general.restartRequired"),
     Zotero.getString("general.restartRequiredForChange", Zotero.appName),

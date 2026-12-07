@@ -190,6 +190,41 @@
     class="description"
     data-l10n-id="sync-externalEditQuiet-description"
   ></html:label>
+  <checkbox
+    data-l10n-id="sync-importExternalImages"
+    native="true"
+    preference="__prefsPrefix__.sync.importExternalImages"
+  />
+  <hbox align="center">
+    <html:label
+      for="__addonRef__-server-linkFolders"
+      data-l10n-id="server-linkFolders-label"
+    ></html:label>
+    <html:input
+      style="flex: 1"
+      id="__addonRef__-server-linkFolders"
+      preference="__prefsPrefix__.server.linkFolders"
+    ></html:input>
+  </hbox>
+  <html:label
+    class="description"
+    data-l10n-id="server-linkFolders-description"
+  ></html:label>
+  <hbox align="center">
+    <html:label
+      for="__addonRef__-server-token"
+      data-l10n-id="server-token-label"
+    ></html:label>
+    <html:input
+      style="flex: 1"
+      id="__addonRef__-server-token"
+      preference="__prefsPrefix__.server.token"
+    ></html:input>
+  </hbox>
+  <html:label
+    class="description"
+    data-l10n-id="server-token-description"
+  ></html:label>
   <hbox align="center">
     <button
       onclick="Zotero.__addonInstance__.hooks.onShowSyncManager()"

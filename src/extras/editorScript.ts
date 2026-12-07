@@ -409,5 +409,5 @@ export const EnhancedNotesEditorAPI = {
   updateEditorLayout,
 };
 
-// @ts-ignore
+// @ts-ignore exposed to the plugin through the editor window
 window.EnhancedNotesEditorAPI = EnhancedNotesEditorAPI;

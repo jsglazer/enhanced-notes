@@ -15,7 +15,7 @@ export async function showImageViewer(
     addon.data.imageViewer.window.closed
   ) {
     addon.data.imageViewer.window = Services.ww.openWindow(
-      // @ts-ignore
+      // @ts-ignore openWindow/confirmEx accept a null parent; the types do not
       null,
       `chrome://${config.addonRef}/content/imageViewer.html`,
       `${config.addonRef}-imageViewer`,

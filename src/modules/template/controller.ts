@@ -3,6 +3,7 @@ import { createStore } from "../../utils/store";
 import { getPref } from "../../utils/prefs";
 import { showHint } from "../../utils/hint";
 import { config } from "../../../package.json";
+import { SUPERSEDED_DEFAULTS } from "./data";
 
 export {
   getTemplateKeys,
@@ -47,7 +48,12 @@ function initTemplates() {
   // built-in still ships under a new `…V{n+1}` name (so it seeds fresh).
   const templateKeys = getTemplateKeys();
   for (const defaultTemplate of addon.api.template.DEFAULT_TEMPLATES) {
-    if (!templateKeys.includes(defaultTemplate.name)) {
+    if (
+      !templateKeys.includes(defaultTemplate.name) ||
+      SUPERSEDED_DEFAULTS[defaultTemplate.name]?.includes(
+        getTemplateText(defaultTemplate.name),
+      )
+    ) {
       setTemplate(defaultTemplate);
     }
   }

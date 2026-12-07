@@ -12,6 +12,7 @@ import { getPref } from "./prefs";
 import { openLinkCreator } from "./linkCreator";
 import { getNoteLink } from "./link";
 import { showHint } from "./hint";
+import { isSafeLinkURL } from "./safeURL";
 
 export {
   insert,
@@ -339,7 +340,7 @@ function updateHeadingTextAtLine(
 
 function isImageAtCursor(editor: Zotero.EditorInstance) {
   return (
-    // @ts-ignore
+    // @ts-ignore only a NodeSelection has `node`; the caller checks for it
     getEditorCore(editor).view.state.selection.node?.type?.name === "image"
   );
 }
@@ -351,7 +352,7 @@ function updateImageDimensionsAtCursor(
   const core = getEditorCore(editor);
   const EditorAPI = getEditorAPI(editor);
   EditorAPI.updateImageDimensions(
-    // @ts-ignore
+    // @ts-ignore only a NodeSelection has `node`; the caller checks for it
     core.view.state.selection.node.attrs.nodeID,
     width,
     undefined,
@@ -516,13 +517,11 @@ function initEditorPlugins(editor: Zotero.EditorInstance) {
           linkPreview: {
             setPreviewContent: (
               link: string,
-              setContent: (content: string) => void,
+              setContent: (content: string, isError?: boolean) => void,
             ) => {
               const note = addon.api.convert.link2note(link);
               if (!note) {
-                setContent(
-                  `<p style="color: red;">Invalid note link: ${link}</p>`,
-                );
+                setContent(`Invalid note link: ${link}`, true);
                 return;
               }
               addon.api.convert
@@ -531,10 +530,16 @@ function initEditorPlugins(editor: Zotero.EditorInstance) {
                   dryRun: true,
                   usePosition: true,
                 })
-                .then((content) => setContent(content));
+                .then((content) => setContent(content))
+                .catch((e) => {
+                  ztoolkit.log(e);
+                  setContent("Could not load the preview", true);
+                });
             },
             openURL: (url: string) => {
-              Zotero.getActiveZoteroPane().loadURI(url);
+              if (isSafeLinkURL(url)) {
+                Zotero.getActiveZoteroPane().loadURI(url);
+              }
             },
             previewType,
           },

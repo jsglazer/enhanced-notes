@@ -27,11 +27,13 @@ import {
   getNoteLinkParams,
 } from "./link";
 import { parseAnnotationHTML } from "./annotation";
+import { isInsideAny } from "./paths";
 import { getPref } from "./prefs";
 import { showHint, showHintWithLink } from "./hint";
 import { wait } from "zotero-plugin-toolkit";
 import { handlers } from "../extras/convertWorker/main";
 import { Change } from "diff";
+import { createLazyServer } from "./lazyServer";
 import { WorkerRpc } from "./workerRpc";
 
 export {
@@ -52,26 +54,15 @@ export {
   closeConvertServer,
 };
 
-function closeConvertServer() {
-  if (addon.data.convert.server) {
-    addon.data.convert.server.terminate();
-    addon.data.convert.server = undefined;
-  }
-}
-
-async function getConvertServer() {
-  if (addon.data.convert.server) {
-    return addon.data.convert.server;
-  }
-
-  const server = new WorkerRpc<typeof handlers>(
-    `chrome://${config.addonRef}/content/scripts/convertWorker.js`,
-    { name: "convertWorker" },
-  );
-  await server.ready();
-  addon.data.convert.server = server;
-  return server;
-}
+const convertServer = createLazyServer(
+  () =>
+    new WorkerRpc<typeof handlers>(
+      `chrome://${config.addonRef}/content/scripts/convertWorker.js`,
+      { name: "convertWorker" },
+    ),
+);
+const getConvertServer = convertServer.get;
+const closeConvertServer = convertServer.close;
 
 async function note2rehype(
   ...args: Parameters<(typeof handlers)["note2rehype"]>
@@ -290,7 +281,7 @@ async function note2md(
 async function md2note(
   mdStatus: MDStatus,
   noteItem: Zotero.Item,
-  options: { isImport?: boolean } = {},
+  options: { isImport?: boolean; automatic?: boolean } = {},
 ) {
   const remark = await md2remark(mdStatus.content);
   const _rehype = await remark2rehype(remark);
@@ -311,6 +302,8 @@ async function md2note(
     noteItem,
     mdStatus.filedir,
     options.isImport,
+    // Imports the user didn't start may not reach outside the vault unasked.
+    !options.automatic || !!getPref("sync.importExternalImages"),
   );
   const noteContent = await rehype2note(rehype as HRoot);
   return noteContent;
@@ -731,7 +724,11 @@ async function processN2MRehypeNoteLinkNodes(
       mode === NodeMode.default ||
       !addon.api.sync.isSyncNote(linkParam.noteItem.id)
         ? node.properties.href
-        : `./${await addon.api.sync.getMDFileName(linkParam.noteItem.id, dir)}`;
+        : // The linked note's actual file; the template may name it differently now.
+          `./${
+            addon.api.sync.getSyncStatus(linkParam.noteItem.id).filename ||
+            (await addon.api.sync.getMDFileName(linkParam.noteItem.id, dir))
+          }`;
     const linkKey = randomString(
       8,
       Zotero.Utilities.Internal.md5(node.properties.href),
@@ -996,15 +993,38 @@ function processM2NRehypeNoteLinkNodes(nodes: string | any[]) {
   }
 }
 
+/**
+ * Folders an automatic import may read images from: the Obsidian vault holding
+ * the Markdown file, or just the file's own folder when it is not in a vault,
+ * plus every folder that holds a synced note.
+ */
+async function getLocalImageRoots(fileDir: string): Promise<string[]> {
+  const roots = [fileDir];
+  for (const id of await addon.api.sync.getSyncNoteIds()) {
+    roots.push(addon.api.sync.getSyncStatus(id).path);
+  }
+  let dir: string | null = fileDir;
+  while (dir) {
+    if (await fileExists(jointPath(dir, ".obsidian"))) {
+      roots.push(dir);
+      break;
+    }
+    dir = PathUtils.parent(dir);
+  }
+  return roots.filter(Boolean);
+}
+
 async function processM2NRehypeImageNodes(
   nodes: any[],
   noteItem: Zotero.Item,
   fileDir: string,
   isImport: boolean = false,
+  allowExternal: boolean = true,
 ) {
   if (!nodes.length || (isImport && !noteItem)) {
     return;
   }
+  let localRoots: string[] | undefined;
 
   let attKeys = [] as string[];
   if (isImport) {
@@ -1018,15 +1038,35 @@ async function processM2NRehypeImageNodes(
       // If image is already an attachment of note, skip import
       if (!attKeys.includes(node.properties.dataAttachmentKey)) {
         // We encode the src in md2remark and decode it here.
-        let src = formatPath(decodeURIComponent(node.properties.src));
+        let src: string;
+        try {
+          src = formatPath(decodeURIComponent(node.properties.src));
+        } catch (e) {
+          ztoolkit.log("parse image, malformed URL", node.properties.src);
+          continue;
+        }
         const srcType = (src as string).startsWith("data:")
           ? "b64"
           : (src as string).startsWith("http")
             ? "url"
             : "file";
+        // A skipped image keeps its `src`, so it survives the trip back to
+        // Markdown unchanged.
+        if (srcType === "url" && !allowExternal) {
+          ztoolkit.log("parse image, remote image not fetched", src);
+          continue;
+        }
         if (srcType === "file") {
           if (!PathUtils.isAbsolute(src)) {
             src = jointPath(fileDir, src);
+          }
+          if (!allowExternal) {
+            localRoots ??= await getLocalImageRoots(fileDir);
+            // jointPath resolves `..`, which isInsideAny refuses outright.
+            if (!isInsideAny(jointPath(src), localRoots)) {
+              ztoolkit.log("parse image, outside the vault", src);
+              continue;
+            }
           }
           if (!(await fileExists(src))) {
             ztoolkit.log("parse image, path invalid", src);

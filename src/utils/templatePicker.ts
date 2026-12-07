@@ -18,10 +18,10 @@ export async function openTemplatePicker(
     selected: [] as string[],
     _initPromise: Zotero.Promise.defer(),
   };
-  // @ts-ignore
+  // @ts-ignore wrappedJSObject is untyped
   // args.wrappedJSObject = args;
   Services.ww.openWindow(
-    // @ts-ignore
+    // @ts-ignore openWindow/confirmEx accept a null parent; the types do not
     null,
     `chrome://${config.addonRef}/content/templatePicker.xhtml`,
     "_blank",

@@ -9,13 +9,17 @@ export async function fromMD(
     ignoreVersion?: boolean;
     append?: boolean;
     appendLineIndex?: number;
+    /** Not started by the user: external images follow the sync preference. */
+    automatic?: boolean;
+    /** The file, if the caller has just read it. */
+    mdStatus?: MDStatus;
   } = {},
 ) {
-  let mdStatus: MDStatus;
-  try {
-    mdStatus = await addon.api.sync.getMDStatus(filepath);
-  } catch (e) {
-    ztoolkit.log(`Import Error: ${String(e)}`);
+  const mdStatus =
+    options.mdStatus ?? (await addon.api.sync.getMDStatus(filepath));
+  if (!mdStatus.meta) {
+    // Missing or unreadable. Going on would replace the note with nothing.
+    ztoolkit.log(`Import Error: cannot read ${filepath}`);
     return;
   }
   let noteItem = options.noteId ? Zotero.Items.get(options.noteId) : undefined;
@@ -58,6 +62,7 @@ export async function fromMD(
   }
   const parsedContent = await addon.api.convert.md2note(mdStatus, noteItem, {
     isImport: true,
+    automatic: options.automatic,
   });
   ztoolkit.log("import", noteStatus);
 

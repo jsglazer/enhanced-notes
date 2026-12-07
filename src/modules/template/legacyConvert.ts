@@ -78,7 +78,7 @@ export function convertExpression(rawExpr: string): ExprResult {
   const expr = rawExpr.trim();
 
   // topItem.getField("X") / topItem.getField('X')
-  let m = expr.match(/^topItem\s*\.\s*getField\(\s*['"]([^'"]+)['"]\s*\)$/);
+  const m = expr.match(/^topItem\s*\.\s*getField\(\s*['"]([^'"]+)['"]\s*\)$/);
   if (m) {
     const mapped = FIELD_MAP[m[1]];
     return { liquid: mapped ? `{{ item.${mapped} }}` : null };

@@ -11,25 +11,25 @@ export async function showSyncInfo(noteId: number) {
     .addCell(0, 0, {
       tag: "h3",
       properties: {
-        innerHTML: getString("syncInfo-syncTo"),
+        textContent: getString("syncInfo-syncTo"),
       },
     })
     .addCell(1, 0, {
       tag: "label",
       properties: {
-        innerHTML: formatPath(`${slice(status.path, 30)}${status.filename}`),
+        textContent: formatPath(`${slice(status.path, 30)}${status.filename}`),
       },
     })
     .addCell(2, 0, {
       tag: "h3",
       properties: {
-        innerHTML: getString("syncInfo-lastSync"),
+        textContent: getString("syncInfo-lastSync"),
       },
     })
     .addCell(3, 0, {
       tag: "label",
       properties: {
-        innerHTML: new Date(status.lastsync).toLocaleString(),
+        textContent: new Date(status.lastsync).toLocaleString(),
       },
     })
     .addButton(getString("syncInfo-sync"), "sync", {

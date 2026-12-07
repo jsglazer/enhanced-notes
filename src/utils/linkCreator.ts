@@ -32,7 +32,7 @@ async function openLinkCreator(
   } as any;
 
   Services.ww.openWindow(
-    // @ts-ignore
+    // @ts-ignore openWindow/confirmEx accept a null parent; the types do not
     null,
     `chrome://${config.addonRef}/content/linkCreator.xhtml`,
     `${config.addonRef}-linkCreator`,

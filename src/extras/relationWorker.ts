@@ -70,12 +70,13 @@ async function getInboundLinks(toLibID: number, toKey: string) {
 
 async function linkAnnotationToTarget(model: AnnotationModel) {
   log("linkAnnotationToTarget", model);
-  const collection = db.annotation.where({
-    fromLibID: model.fromLibID,
-    fromKey: model.fromKey,
-  });
-  await collection.delete().then(() => {
-    return db.annotation.add(model);
+  // One transaction, so overlapping calls for the same annotation cannot both
+  // delete first and then both add.
+  await db.transaction("rw", db.annotation, async () => {
+    await db.annotation
+      .where({ fromLibID: model.fromLibID, fromKey: model.fromKey })
+      .delete();
+    await db.annotation.add(model);
   });
 }
 

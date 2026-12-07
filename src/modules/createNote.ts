@@ -1,3 +1,4 @@
+import { showHint } from "../utils/hint";
 import { getString } from "../utils/locale";
 import { formatPath } from "../utils/str";
 import { getSelectedCollectionTreeRows } from "../utils/selection";
@@ -100,11 +101,17 @@ async function createNoteFromMD(parentType?: "reader" | "library") {
     if (!noteItem) {
       continue;
     }
-    await addon.api.$import.fromMD(filepath, {
+    const imported = await addon.api.$import.fromMD(filepath, {
       noteId: noteItem.id,
       ignoreVersion: true,
     });
-    if (noteItem && syncNotes) {
+    if (!imported) {
+      // Don't leave the empty note behind, or sync it over the file.
+      await noteItem.eraseTx();
+      showHint(`Could not read ${filepath}`);
+      continue;
+    }
+    if (syncNotes) {
       const pathSplit = PathUtils.split(formatPath(filepath));
       addon.api.sync.updateSyncStatus(noteItem.id, {
         itemID: noteItem.id,

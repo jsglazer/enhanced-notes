@@ -26,10 +26,10 @@ export class PluginCEBase extends XULElementBase {
       document.l10n.connectRoot(this.shadowRoot);
     }
 
-    // @ts-ignore
+    // @ts-ignore members are defined by XULElementBase at runtime
     window.addEventListener("unload", this._handleWindowUnload);
 
-    // @ts-ignore
+    // @ts-ignore members are defined by XULElementBase at runtime
     this.initialized = true;
     this.init();
   }
@@ -52,9 +52,7 @@ export class PluginCEBase extends XULElementBase {
     const selector = `#${this._wrapID(key)}`;
     return (this.querySelector(selector) ||
       this.shadowRoot?.querySelector(selector)) as
-      | XULElement
-      | HTMLElement
-      | null;
+      XULElement | HTMLElement | null;
   }
 
   _parseContentID(dom: DocumentFragment) {

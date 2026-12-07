@@ -1,3 +1,6 @@
+import { createEndpoint, HTTPError, parseJSONBody } from "../utils/endpoint";
+import { getPref } from "../utils/prefs";
+
 export { registerTagEndpoint, unregisterTagEndpoint };
 
 const ENDPOINT_PATH = "/enhanced-notes/tag";
@@ -7,12 +10,6 @@ const ENDPOINT_PATH = "/enhanced-notes/tag";
 // wipe on a re-import). These are user-meaningful class/term tags, so they
 // go in as manual.
 const TAG_TYPE_MANUAL = 0;
-
-interface TagRequest {
-  itemKey?: string;
-  libraryID?: number;
-  tags?: unknown;
-}
 
 interface TagResult {
   itemKey: string;
@@ -42,84 +39,26 @@ interface TagResult {
  * the same tags repeatedly (the same source picked for several sessions)
  * without duplicating anything or bumping the item's version.
  */
-// Both dispatch styles are supported for the same reason colorLabelsServer
-// supports them: depending on client version Zotero.Server either awaits a
-// promise of [code, type, body] or passes a sendResponseCallback the endpoint
-// must call itself. Declaring only the promise form left a live 9.0.6 client
-// waiting forever.
-class TagEndpoint {
-  supportedMethods = ["POST"];
-  supportedDataTypes = ["application/json"];
-  // See `allowRequestsFromUnsafeWebContent` in colorLabelsServer.ts.
-  allowRequestsFromUnsafeWebContent = true;
+const TagEndpoint = createEndpoint({
+  method: "POST",
+  getToken: () => String(getPref("server.token") ?? ""),
+  handle: async (raw) => {
+    const request = parseJSONBody(raw);
+    const itemKey = String(request.itemKey ?? "").trim();
+    if (!itemKey) throw new HTTPError(400, "Missing itemKey");
 
-  init(
-    optionsOrData: unknown,
-    sendResponseCallback?: (
-      code: number,
-      contentTypeOrHeaders?: string | Record<string, string>,
-      body?: string,
-    ) => void,
-  ): void | Promise<[number, string, string]> {
-    const done = handle(optionsOrData);
-    if (typeof sendResponseCallback === "function") {
-      done.then(([code, type, body]) => sendResponseCallback(code, type, body));
-      return;
-    }
-    return done;
-  }
-}
+    const tags = (Array.isArray(request.tags) ? request.tags : [])
+      .map((t) => String(t ?? "").trim())
+      .filter((t) => t.length > 0);
+    if (tags.length === 0) throw new HTTPError(400, "Missing tags");
 
-async function handle(
-  optionsOrData: unknown,
-): Promise<[number, string, string]> {
-  const respond = (
-    code: number,
-    payload: Record<string, unknown>,
-  ): [number, string, string] => [
-    code,
-    "application/json",
-    JSON.stringify(payload),
-  ];
-
-  // The newer dispatch hands over an options object with the parsed body on
-  // `.data`; the older one hands the parsed body directly.
-  const raw = optionsOrData as { data?: unknown } | undefined;
-  const data = (
-    raw && typeof raw === "object" && "data" in raw ? raw.data : raw
-  ) as TagRequest | string | undefined;
-
-  let request: TagRequest;
-  try {
-    request =
-      typeof data === "string"
-        ? (JSON.parse(data) as TagRequest)
-        : ((data ?? {}) as TagRequest);
-  } catch (e) {
-    return respond(400, { error: `Malformed JSON body: ${e}` });
-  }
-
-  const itemKey = String(request.itemKey ?? "").trim();
-  if (!itemKey) return respond(400, { error: "Missing itemKey" });
-
-  const tags = (Array.isArray(request.tags) ? request.tags : [])
-    .map((t) => String(t ?? "").trim())
-    .filter((t) => t.length > 0);
-  if (tags.length === 0) return respond(400, { error: "Missing tags" });
-
-  const libraryID =
-    typeof request.libraryID === "number" && request.libraryID > 0
-      ? request.libraryID
-      : Zotero.Libraries.userLibraryID;
-
-  try {
-    const result = await addTags(libraryID, itemKey, tags);
-    return respond(200, result as unknown as Record<string, unknown>);
-  } catch (e) {
-    const code = (e as { code?: number })?.code === 404 ? 404 : 500;
-    return respond(code, { error: String(e) });
-  }
-}
+    const libraryID =
+      typeof request.libraryID === "number" && request.libraryID > 0
+        ? request.libraryID
+        : Zotero.Libraries.userLibraryID;
+    return await addTags(libraryID, itemKey, tags);
+  },
+});
 
 async function addTags(
   libraryID: number,
@@ -131,9 +70,7 @@ async function addTags(
     itemKey,
   )) as Zotero.Item | false;
   if (!item) {
-    throw Object.assign(new Error(`No item ${itemKey} in library ${libraryID}`), {
-      code: 404,
-    });
+    throw new HTTPError(404, `No item ${itemKey} in library ${libraryID}`);
   }
 
   // Tag the source, not an attachment or note hanging off it.

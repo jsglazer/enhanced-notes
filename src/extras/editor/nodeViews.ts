@@ -2,7 +2,7 @@ import { TableView } from "prosemirror-tables";
 import { EditorView } from "prosemirror-view";
 
 export function initNodeViews(view: EditorView) {
-  // @ts-ignore
+  // @ts-ignore ProseMirror-internal nodeViews
   const tableNodeViewProto = Object.getPrototypeOf(view.nodeViews.table());
 
   tableNodeViewProto.update = TableView.prototype.update;

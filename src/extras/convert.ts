@@ -897,6 +897,22 @@ function splitParagraphsOnLineBreaks(remark: any) {
   remark.children = out;
 }
 
+/**
+ * Percent-encode an image URL that may already be encoded. A stray `%` (as in
+ * `50% done.png`) is not valid encoding, so it is taken literally.
+ */
+function normalizeImageURL(url: string) {
+  try {
+    return encodeURI(decodeURI(url));
+  } catch (e) {
+    try {
+      return encodeURI(url);
+    } catch (e) {
+      return url;
+    }
+  }
+}
+
 function md2remark(str: string) {
   // Parse Obsidian-style image ![[xxx.png]]
   // Encode spaces in link, otherwise it cannot be parsed to image node
@@ -905,7 +921,7 @@ function md2remark(str: string) {
     .replace(
       /!\[(.*)\]\((.*)\)/g,
       (match, altText, imageURL) =>
-        `![${altText}](${encodeURI(decodeURI(imageURL))})`,
+        `![${altText}](${normalizeImageURL(imageURL)})`,
     );
   const remark = unified()
     .use(remarkGfm)
@@ -918,18 +934,6 @@ function md2remark(str: string) {
   // this split those lines would collapse onto a single line in the note, so a
   // note -> md -> note round trip would not be stable.
   splitParagraphsOnLineBreaks(remark as any);
-  // visit(
-  //   remark,
-  //   (_n) => _n.type === "image",
-  //   (_n: any) => {
-  //     _n.type = "html";
-  //     _n.value = toHtml(
-  //       h("img", {
-  //         src: _n.url,
-  //       })
-  //     );
-  //   }
-  // );
   return remark;
 }
 
@@ -937,11 +941,6 @@ async function remark2rehype(remark: any) {
   return await unified()
     .use(remarkRehype, {
       allowDangerousHtml: true,
-      // handlers: {
-      //   code: (h, node) => {
-      //     return h(node, "pre", [h(node, "text", node.value)]);
-      //   },
-      // },
     })
     .run(remark);
 }
@@ -1192,6 +1191,6 @@ async function parseKatexHTML(html: string) {
       }
     });
   // linkedom does not support doc.body.innerHTML
-  // @ts-ignore
+  // @ts-ignore worker DOM shim from convertWorker/env
   return globalThis._fakeDOM ? doc.toString() : doc.body.innerHTML;
 }

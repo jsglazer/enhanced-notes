@@ -18,6 +18,7 @@ export async function showSyncDiff(noteId: number, mdPath: string) {
   }
   const mdNoteContent = await addon.api.convert.md2note(mdStatus, noteItem, {
     isImport: true,
+    automatic: true,
   });
   const noteContent = await addon.api.convert.note2noteDiff(noteItem);
   ztoolkit.log(mdNoteContent, noteContent);
@@ -84,7 +85,7 @@ export async function showSyncDiff(noteId: number, mdPath: string) {
 
     if (!isWindowAlive(addon.data.sync.diff.window)) {
       addon.data.sync.diff.window = Services.ww.openWindow(
-        // @ts-ignore
+        // @ts-ignore openWindow/confirmEx accept a null parent; the types do not
         null,
         `chrome://${config.addonRef}/content/syncDiff.xhtml`,
         `${config.addonRef}-syncDiff`,
@@ -120,6 +121,9 @@ export async function showSyncDiff(noteId: number, mdPath: string) {
         mdStatus.filedir,
         [noteItem.id],
         [mdStatus.meta],
+        // The dialog can stay open for a while. If the file changed meanwhile,
+        // leave it for the next pass instead of overwriting it.
+        { [noteItem.id]: mdStatus.content },
       );
       break;
     default:

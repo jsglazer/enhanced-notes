@@ -403,7 +403,7 @@ async function getItemTemplateData() {
       .addCell(0, 0, {
         tag: "div",
         properties: {
-          innerHTML: `${fill(
+          textContent: `${fill(
             slice(
               (firstSelectedItem.getField("title") as string) ||
                 firstSelectedItem.key,

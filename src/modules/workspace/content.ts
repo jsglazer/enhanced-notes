@@ -12,7 +12,7 @@ export async function initWorkspace(
   container.style.minWidth = "0px";
   container.style.minHeight = "0px";
 
-  // @ts-ignore
+  // @ts-ignore ownerGlobal is Gecko-only
   const customElements = container.ownerGlobal
     .customElements as CustomElementRegistry;
 

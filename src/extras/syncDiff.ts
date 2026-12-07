@@ -149,7 +149,7 @@ function initList() {
       // Only one column
       const column = columns[0];
       const cell = document.createElement("div");
-      // @ts-ignore
+      // @ts-ignore column type lacks className
       cell.className = `cell ${column.className}`;
 
       // Append a checkbox before the text

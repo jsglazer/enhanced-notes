@@ -1,15 +1,12 @@
+import { createEndpoint, HTTPError, parseJSONBody } from "../utils/endpoint";
+import { isInsideAny, parseFolderList } from "../utils/paths";
+import { getPref } from "../utils/prefs";
 import { formatPath, jointPath } from "../utils/str";
 import { getCiteKey } from "./template/model";
 
 export { registerLinkEndpoint, unregisterLinkEndpoint };
 
 const ENDPOINT_PATH = "/enhanced-notes/link";
-
-interface LinkRequest {
-  citekey?: string;
-  path?: string;
-  libraryID?: number;
-}
 
 interface LinkResult {
   noteKey: string;
@@ -47,81 +44,48 @@ interface LinkResult {
  * - **An unresolved cite key is an error, never a guess.** Zero or multiple
  *   matches both fail: silently attaching a chapter note to the wrong book is
  *   worse than making the caller fix the key.
+ * - **Only Markdown files in known folders.** Adopting a file reads it into the
+ *   library and rewrites it, so the path must be a `.md` inside a folder that
+ *   already holds a synced note, or one listed in the `server.linkFolders` pref.
  */
-class LinkEndpoint {
-  supportedMethods = ["POST"];
-  supportedDataTypes = ["application/json"];
-  // See `allowRequestsFromUnsafeWebContent` in colorLabelsServer.ts.
-  allowRequestsFromUnsafeWebContent = true;
+const LinkEndpoint = createEndpoint({
+  method: "POST",
+  getToken: () => String(getPref("server.token") ?? ""),
+  handle: async (raw) => {
+    const request = parseJSONBody(raw);
+    const citekey = String(request.citekey ?? "").trim();
+    if (!citekey) throw new HTTPError(400, "Missing citekey");
+    const rawPath = String(request.path ?? "").trim();
+    if (!rawPath) throw new HTTPError(400, "Missing path");
+    const filepath = await checkLinkPath(rawPath);
 
-  // Both dispatch styles, for the same reason tagServer supports them:
-  // depending on client version Zotero.Server either awaits a promise of
-  // [code, type, body] or passes a callback the endpoint must invoke itself.
-  init(
-    optionsOrData: unknown,
-    sendResponseCallback?: (
-      code: number,
-      contentTypeOrHeaders?: string | Record<string, string>,
-      body?: string,
-    ) => void,
-  ): void | Promise<[number, string, string]> {
-    const done = handle(optionsOrData);
-    if (typeof sendResponseCallback === "function") {
-      done.then(([code, type, body]) => sendResponseCallback(code, type, body));
-      return;
-    }
-    return done;
+    const libraryID =
+      typeof request.libraryID === "number" && request.libraryID > 0
+        ? request.libraryID
+        : Zotero.Libraries.userLibraryID;
+    return await linkFileToItem(libraryID, citekey, filepath);
+  },
+});
+
+/** Validate before touching the disk, so a refusal says nothing about it. */
+async function checkLinkPath(rawPath: string): Promise<string> {
+  const filepath = formatPath(rawPath);
+  if (!/\.md$/i.test(filepath)) {
+    throw new HTTPError(400, "Only .md files can be linked");
   }
+  const folders = parseFolderList(getPref("server.linkFolders"));
+  for (const id of await addon.api.sync.getSyncNoteIds()) {
+    const dir = addon.api.sync.getSyncStatus(id).path;
+    if (dir) folders.push(dir);
+  }
+  if (!isInsideAny(filepath, folders)) {
+    throw new HTTPError(
+      403,
+      "That path is outside the synced folders. Add its folder under Settings → Enhanced Notes → Sync → Folders Obsidian may link from.",
+    );
+  }
+  return filepath;
 }
-
-async function handle(
-  optionsOrData: unknown,
-): Promise<[number, string, string]> {
-  const respond = (
-    code: number,
-    payload: Record<string, unknown>,
-  ): [number, string, string] => [
-    code,
-    "application/json",
-    JSON.stringify(payload),
-  ];
-
-  const raw = optionsOrData as { data?: unknown } | undefined;
-  const data = (
-    raw && typeof raw === "object" && "data" in raw ? raw.data : raw
-  ) as LinkRequest | string | undefined;
-
-  let request: LinkRequest;
-  try {
-    request =
-      typeof data === "string"
-        ? (JSON.parse(data) as LinkRequest)
-        : ((data ?? {}) as LinkRequest);
-  } catch (e) {
-    return respond(400, { error: `Malformed JSON body: ${e}` });
-  }
-
-  const citekey = String(request.citekey ?? "").trim();
-  if (!citekey) return respond(400, { error: "Missing citekey" });
-  const rawPath = String(request.path ?? "").trim();
-  if (!rawPath) return respond(400, { error: "Missing path" });
-
-  const libraryID =
-    typeof request.libraryID === "number" && request.libraryID > 0
-      ? request.libraryID
-      : Zotero.Libraries.userLibraryID;
-
-  try {
-    const result = await linkFileToItem(libraryID, citekey, rawPath);
-    return respond(200, result as unknown as Record<string, unknown>);
-  } catch (e) {
-    const code = (e as { code?: number })?.code ?? 500;
-    return respond(code, { error: (e as Error)?.message ?? String(e) });
-  }
-}
-
-const fail = (code: number, message: string) =>
-  Object.assign(new Error(message), { code });
 
 /**
  * Resolve a cite key to exactly one regular item.
@@ -136,17 +100,25 @@ async function findItemByCiteKey(
   libraryID: number,
   citekey: string,
 ): Promise<Zotero.Item> {
-  // getAll(libraryID, onlyTopLevel) — regular items are top level, so this
-  // skips every note and attachment before the cite-key check.
-  const items = await Zotero.Items.getAll(libraryID, true);
-  const matches = (items as Zotero.Item[]).filter(
-    (item) => item.isRegularItem() && getCiteKey(item) === citekey,
+  const candidates =
+    (await findCandidates(libraryID, citekey)) ??
+    // getAll(libraryID, onlyTopLevel): regular items are top level.
+    ((await Zotero.Items.getAll(libraryID, true)) as Zotero.Item[]);
+  const matches = candidates.filter(
+    (item) =>
+      item.libraryID === libraryID &&
+      item.isRegularItem() &&
+      !item.deleted &&
+      getCiteKey(item) === citekey,
   );
   if (matches.length === 0) {
-    throw fail(404, `No item with citekey "${citekey}" in library ${libraryID}`);
+    throw new HTTPError(
+      404,
+      `No item with citekey "${citekey}" in library ${libraryID}`,
+    );
   }
   if (matches.length > 1) {
-    throw fail(
+    throw new HTTPError(
       409,
       `Citekey "${citekey}" matches ${matches.length} items (${matches
         .map((i) => i.key)
@@ -154,6 +126,40 @@ async function findItemByCiteKey(
     );
   }
   return matches[0];
+}
+
+/**
+ * Items that could carry `citekey`, without loading the whole library: those
+ * Better BibTeX has indexed under it, plus those whose native field or `extra`
+ * mentions it. A superset that the caller verifies. Returns undefined when it
+ * cannot be complete, so the caller falls back to a full scan.
+ */
+async function findCandidates(
+  libraryID: number,
+  citekey: string,
+): Promise<Zotero.Item[] | undefined> {
+  try {
+    const ids = new Set<number>();
+    // BBT is an optional plugin; type it loosely.
+    const bbt = (Zotero as any).BetterBibTeX;
+    if (bbt) {
+      const keys = bbt.KeyManager?.all?.();
+      if (!Array.isArray(keys) || !keys.length) return undefined;
+      for (const key of keys) {
+        if (key.citationKey === citekey) ids.add(key.itemID);
+      }
+    }
+    const search = new Zotero.Search();
+    (search as any).libraryID = libraryID;
+    search.addCondition("joinMode", "any");
+    search.addCondition("citationKey" as any, "is", citekey);
+    search.addCondition("extra" as any, "contains", citekey);
+    for (const id of await search.search()) ids.add(id);
+    return (await Zotero.Items.getAsync(Array.from(ids))) as Zotero.Item[];
+  } catch (e) {
+    ztoolkit.log("cite key lookup failed; scanning the library", e);
+    return undefined;
+  }
 }
 
 /** The note already syncing to `filepath`, if there is one. */
@@ -174,16 +180,15 @@ async function findNoteSyncedTo(dir: string, filename: string) {
 async function linkFileToItem(
   libraryID: number,
   citekey: string,
-  rawPath: string,
+  filepath: string,
 ): Promise<LinkResult> {
-  const filepath = formatPath(rawPath);
   if (!(await IOUtils.exists(filepath))) {
-    throw fail(404, `No file at ${filepath}`);
+    throw new HTTPError(404, `No file at ${filepath}`);
   }
   const split = PathUtils.split(filepath);
   const filename = split.pop();
   if (!filename) {
-    throw fail(400, `Not a file path: ${rawPath}`);
+    throw new HTTPError(400, `Not a file path: ${filepath}`);
   }
   const dir = formatPath(split.join("/"));
 
@@ -220,10 +225,14 @@ async function linkFileToItem(
     });
     // File wins: pull its content in, then re-export so the file gains the
     // front matter sync depends on. Mirrors Sync Manager's "File wins" branch.
-    await addon.api.$import.fromMD(jointPath(dir, filename), {
+    const imported = await addon.api.$import.fromMD(jointPath(dir, filename), {
       noteId: note.id,
       ignoreVersion: true,
+      automatic: true,
     });
+    if (!imported) {
+      throw new Error("the file could not be read");
+    }
     await addon.api.$export.syncMDBatch(dir, [note.id]);
   } catch (e) {
     // Leave nothing half-linked: drop the record and the empty note we made.
@@ -233,7 +242,7 @@ async function linkFileToItem(
     } catch (eraseError) {
       ztoolkit.log("linkFileToItem cleanup failed", eraseError);
     }
-    throw fail(500, `Could not link ${filename}: ${String(e)}`);
+    throw new HTTPError(500, `Could not link ${filename}: ${String(e)}`);
   }
 
   return {

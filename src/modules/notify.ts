@@ -1,14 +1,18 @@
 export { registerNotify, unregisterNotify };
 
-// The id of the global item observer. Kept at module scope so it can be torn
-// down explicitly on plugin shutdown — `Zotero.Notifier.registerObserver` takes
-// no pluginID, so Zotero won't auto-unregister it, and the window `unload`
-// listener below never fires on an uninstall (the window stays open). A leaked
-// observer keeps a live closure into the plugin's scope, which is what forces a
-// Zotero restart before the plugin can be removed.
+// The id of the global item observer. Registered once per plugin run, NOT per
+// window: the observer is global, so one per window handled every notification
+// several times over, and closing a window could remove the wrong one.
+//
+// Torn down explicitly on shutdown. `registerObserver` takes no pluginID, so
+// Zotero won't unregister it, and a leaked observer keeps a live closure into
+// the plugin's scope, which forces a restart before the plugin can be removed.
 let notifyID: string | undefined;
 
-function registerNotify(types: _ZoteroTypes.Notifier.Type[], win: Window) {
+function registerNotify(types: _ZoteroTypes.Notifier.Type[]) {
+  if (notifyID) {
+    return;
+  }
   const callback = {
     notify: async (...data: Parameters<_ZoteroTypes.Notifier.Notify>) => {
       if (!addon?.data.alive) {
@@ -18,18 +22,7 @@ function registerNotify(types: _ZoteroTypes.Notifier.Type[], win: Window) {
       addon.hooks.onNotify(...data);
     },
   };
-
-  // Register the callback in Zotero as an item observer
   notifyID = Zotero.Notifier.registerObserver(callback, types);
-
-  // Unregister callback when the window closes (important to avoid a memory leak)
-  win.addEventListener(
-    "unload",
-    () => {
-      unregisterNotify();
-    },
-    false,
-  );
 }
 
 function unregisterNotify() {

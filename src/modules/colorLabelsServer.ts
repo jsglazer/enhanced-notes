@@ -1,4 +1,5 @@
 import { getAnnotationColorLabel } from "../utils/annotation";
+import { createEndpoint } from "../utils/endpoint";
 
 export { registerColorLabelsEndpoint, unregisterColorLabelsEndpoint };
 
@@ -31,51 +32,22 @@ const ENDPOINT_PATH = "/enhanced-notes/color-labels";
  * Only non-empty labels are included; a consumer should keep its own
  * default/fallback for any color missing from the response.
  */
-// Zotero.Server dispatches endpoints one of two ways depending on client
-// version: the newer `init(options) => Promise<[code, type, body]>`, or the
-// older `init(data, sendResponseCallback)` where the endpoint itself must
-// call the callback. Declaring `init()` with the promise signature alone
-// left a real 9.0.6 client waiting forever for a callback that never came
-// (confirmed: curl hung indefinitely against a live install, while
-// `/better-bibtex/...` on the same server responded instantly and an
-// unregistered path 404'd immediately — proving the request *was* reaching
-// this endpoint's `init`, just never producing a response). Support both
-// so this works regardless of which dispatch style the running client uses.
-class ColorLabelsEndpoint {
-  supportedMethods = ["GET"];
-  // Zotero 10 drops, with no response at all, any request whose User-Agent
-  // starts with `Mozilla/` or that carries an Origin header, unless the
-  // endpoint opts in or the caller sends `Zotero-Allowed-Request`. That
-  // silently cut off real callers: annotation-compositor's in-Zotero
-  // `fetch()` (a Gecko UA) and `fetch()`/`requestUrl` from Obsidian scripts.
-  // Opting in is safe for all three Enhanced Notes endpoints: Zotero only
-  // returns CORS headers to its bookmarklet origin, so a web page can neither
-  // read these responses nor get past the preflight a JSON POST needs, and a
-  // no-cors POST arrives as text/plain, which `supportedDataTypes` rejects.
-  allowRequestsFromUnsafeWebContent = true;
-
-  init(
-    _optionsOrData: unknown,
-    sendResponseCallback?: (
-      code: number,
-      contentTypeOrHeaders?: string | Record<string, string>,
-      body?: string,
-    ) => void,
-  ): void | Promise<[number, string, string]> {
+const ColorLabelsEndpoint = createEndpoint({
+  method: "GET",
+  // Real callers look like browsers to Zotero 10: annotation-compositor's
+  // in-Zotero `fetch()` (a Gecko User-Agent) and Obsidian scripts. Opting in is
+  // safe for this read-only endpoint, because Zotero only returns CORS headers
+  // to its bookmarklet origin, so a web page cannot read the response.
+  allowUnsafe: true,
+  handle: () => {
     const colorLabels: Record<string, string> = {};
     for (const [hex, name] of Object.entries(COLOR_NAMES)) {
       const label = getAnnotationColorLabel(hex);
       if (label) colorLabels[name] = label;
     }
-    const body = JSON.stringify({ colorLabels });
-
-    if (typeof sendResponseCallback === "function") {
-      sendResponseCallback(200, "application/json", body);
-      return;
-    }
-    return Promise.resolve([200, "application/json", body]);
-  }
-}
+    return { colorLabels };
+  },
+});
 
 function registerColorLabelsEndpoint(): void {
   Zotero.Server.Endpoints[ENDPOINT_PATH] = ColorLabelsEndpoint;

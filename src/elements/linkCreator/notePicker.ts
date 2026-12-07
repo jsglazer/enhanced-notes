@@ -166,17 +166,17 @@ export class NotePicker extends PluginCEBase {
     this.itemsView.isSelectable = (index: number, selectAll = false) => {
       const row = this.itemsView.getRow(index);
       // Zotero 10 inserts library header/spacer rows that carry no item
-      // @ts-ignore
+      // @ts-ignore Zotero tree-row internals are untyped
       if (!row || row.isObjectRow === false) {
         return false;
       }
-      // @ts-ignore
+      // @ts-ignore Zotero tree-row internals are untyped
       if (!row.ref.isNote()) return false;
       if (isTrashView(this.itemsView)) {
-        // @ts-ignore
+        // @ts-ignore Zotero tree-row internals are untyped
         return row.ref.deleted;
       } else {
-        // @ts-ignore
+        // @ts-ignore Zotero tree-row internals are untyped
         return this.itemsView._searchItemIDs.has(row.id);
       }
     };
@@ -208,7 +208,7 @@ export class NotePicker extends PluginCEBase {
       searchBox,
     );
 
-    // @ts-ignore
+    // @ts-ignore custom element member missing from the types
     searchBox.updateMode();
   }
 
@@ -261,7 +261,7 @@ export class NotePicker extends PluginCEBase {
 
         for (const column of columns) {
           const span = document.createElement("span");
-          // @ts-ignore
+          // @ts-ignore column type lacks className
           span.className = `cell ${column?.className}`;
           span.textContent = rowData.getNoteTitle();
           const icon = getCSSItemTypeIcon("note");
@@ -330,7 +330,7 @@ export class NotePicker extends PluginCEBase {
 
         for (const column of columns) {
           const span = document.createElement("span");
-          // @ts-ignore
+          // @ts-ignore column type lacks className
           span.className = `cell ${column?.className}`;
           span.textContent = rowData.getNoteTitle();
           const icon = getCSSItemTypeIcon("note");
@@ -372,12 +372,12 @@ export class NotePicker extends PluginCEBase {
     if (shownRowIDs.length === 1 && shownRowIDs[0] == collectionTreeRow.id) {
       return;
     }
-    // @ts-ignore
+    // @ts-ignore Zotero tree-row internals are untyped
     if (!collectionTreeRow._bnPatched) {
-      // @ts-ignore
+      // @ts-ignore Zotero tree-row internals are untyped
       collectionTreeRow._bnPatched = true;
       const getItems = collectionTreeRow.getItems.bind(collectionTreeRow);
-      // @ts-ignore
+      // @ts-ignore Zotero tree-row internals are untyped
       collectionTreeRow.getItems = async function () {
         const items = (await getItems()) as Zotero.Item[];
         return items.filter((item) => item.isNote()) as unknown[];

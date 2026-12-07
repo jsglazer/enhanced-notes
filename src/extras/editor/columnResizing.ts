@@ -167,7 +167,7 @@ export class ResizeState {
         action.setDragging,
         newSelecting,
         action.setDragging
-          ? // @ts-ignore
+          ? // @ts-ignore the editor instance is a page global
             _currentEditorInstance._editorCore.view.state.selection.$anchor.pos
           : 0,
       );

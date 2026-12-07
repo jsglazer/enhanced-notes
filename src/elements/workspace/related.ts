@@ -1,4 +1,4 @@
-// @ts-nocheck
+// @ts-nocheck -- extends a Zotero element class that has no types
 import { config } from "../../../package.json";
 import { getWorkspaceUID } from "../../utils/workspace";
 
@@ -97,7 +97,7 @@ export class NoteRelatedBox extends RelatedBox {
     const item = Zotero.Items.get(id);
     if (!item) return;
     if (!item.isNote()) {
-      // @ts-ignore
+      // @ts-ignore the base class is resolved at runtime
       return super._handleShowItem(id);
     }
     Zotero[config.addonRef].hooks.onOpenNote(item.id, "preview", {

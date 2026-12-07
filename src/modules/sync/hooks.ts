@@ -3,12 +3,24 @@ import { getString } from "../../utils/locale";
 import { getPref } from "../../utils/prefs";
 import { jointPath } from "../../utils/str";
 import { isElementVisible } from "../../utils/window";
-import { getMetaField } from "../../utils/meta";
 import { getEditorInstances, getEditorItem } from "../editor/adapter";
 import { isEditorIdle } from "../editor/inputActivity";
+import {
+  SyncCode,
+  compareSides,
+  decideAction,
+  isFastUpToDate,
+  isRecentEdit,
+} from "./compare";
 import { threeWayMerge } from "./merge";
+import { createSyncQueue, SyncOptions } from "./queue";
 
-export { setSyncing, unsetSyncing, callSyncing };
+export { setSyncing, unsetSyncing, callSyncing, runSyncExclusive };
+
+const syncQueue = createSyncQueue<Zotero.Item>(runSyncPass);
+
+/** Run `task` while no sync pass is running, and hold off new ones meanwhile. */
+const runSyncExclusive = syncQueue.exclusive;
 
 // The recurring auto-sync timer. Kept at module scope so it can be cleared
 // IMMEDIATELY on shutdown — a live setInterval holds the plugin's code alive,
@@ -43,6 +55,11 @@ function setSyncing() {
         if (!focused && !backgroundEnabled) {
           return;
         }
+        // A tick repeats by itself, so it is dropped rather than queued behind
+        // a running pass (which may be waiting on an open conflict dialog).
+        if (syncQueue.isBusy()) {
+          return;
+        }
         callSyncing(undefined, {
           quiet: true,
           skipActive: true,
@@ -63,6 +80,10 @@ function unsetSyncing() {
   }
 }
 
+/**
+ * Sync `items`, or every synced note when none are given. Resolves once the
+ * pass that covers the request has finished.
+ */
 async function callSyncing(
   items: Zotero.Item[] = [],
   {
@@ -81,26 +102,35 @@ async function callSyncing(
     background?: boolean;
   } = {},
 ) {
+  await syncQueue.request(items?.length ? items : undefined, {
+    quiet,
+    skipActive,
+    reason,
+    background,
+  });
+}
+
+async function runSyncPass(
+  items: Zotero.Item[] | undefined,
+  { quiet, skipActive, reason, background }: SyncOptions,
+) {
+  // A request can outlive the plugin while it waits its turn.
+  if (!addon?.data.alive) {
+    return;
+  }
   // Always log in development mode
   if (addon.data.env === "development") {
     quiet = false;
   }
-  if (addon.data.sync.lock) {
-    // Only allow one task
-    return;
-  }
   let progress;
-  // Wrap the code in try...catch so that the lock can be released anyway
   try {
-    addon.data.sync.lock = true;
     let skippedCount = 0;
-    if (!items || !items.length) {
+    if (!items) {
       items = Zotero.Items.get(await addon.api.sync.getSyncNoteIds());
     } else {
       items = items.filter((item) => addon.api.sync.isSyncNote(item.id));
     }
     if (items.length === 0) {
-      addon.data.sync.lock = false;
       return;
     }
     // The set of notes the user currently has open, visible, AND focused in
@@ -186,61 +216,50 @@ async function callSyncing(
       // characters you were typing; an import would read a half-typed line.
       // Treated as UpToDate so the switch below does nothing; the next tick
       // picks it up once the file has been quiet.
-      if (await isExternallyBusy(syncStatus)) {
+      const mtime = await getFileMtime(syncStatus);
+      const quietSeconds = Number(
+        getPref("sync.externalEditQuietSeconds") ?? 15,
+      );
+      if (isRecentEdit(mtime, quietSeconds, Date.now())) {
         compareResult = SyncCode.UpToDate;
         skippedCount += 1;
-      } else if (await isFastUpToDate(item, syncStatus)) {
+      } else if (isFastUpToDate(mtime, () => getNoteMd5(item), syncStatus)) {
         compareResult = SyncCode.UpToDate;
       } else {
         const mdStatus = await addon.api.sync.getMDStatus(item.id);
         mdStatusMap[item.id] = mdStatus;
-        compareResult = await doCompare(item, mdStatus);
+        compareResult = compareSides(
+          syncStatus,
+          {
+            meta: mdStatus.meta,
+            md5: Zotero.Utilities.Internal.md5(mdStatus.content, false),
+          },
+          { md5: getNoteMd5(item), version: item.version },
+        );
         // Self-populate the file mtime baseline so the next cycle can fast-path
-        // while everything stays in sync.
-        if (compareResult === SyncCode.UpToDate && mdStatus.meta) {
-          persistMdModified(item.id, syncStatus, mdStatus.lastmodify.getTime());
+        // while everything stays in sync. Uses the mtime from BEFORE the read: a
+        // save landing during it must not be recorded as already compared.
+        if (compareResult === SyncCode.UpToDate && mdStatus.meta && mtime) {
+          persistMdModified(item.id, syncStatus, mtime);
         }
       }
       const isProtected = activeNoteIds.includes(item.id);
-      switch (compareResult) {
-        case SyncCode.NoteAhead:
-          if (isProtected) {
-            // Don't re-export the focused note from a periodic run — your own
-            // edits to it already flow out via the modify-notifier sync path.
-            skippedCount += 1;
-            break;
-          }
-          if (Object.keys(toExport).includes(filepath)) {
-            toExport[filepath].push(item.id);
-          } else {
-            toExport[filepath] = [item.id];
-          }
+      switch (
+        decideAction(compareResult, isProtected, () => isEditorIdle(item.id))
+      ) {
+        case "defer":
+          skippedCount += 1;
           break;
-        case SyncCode.MDAhead:
-          // U2b-B: a one-way external (Obsidian) edit. For the focused note an
-          // import reloads the live editor, so defer it WHILE you're typing;
-          // once the note is idle (no keypress for a few seconds — you're
-          // reading, not editing) let it import so the Obsidian change appears.
-          if (isProtected && !isEditorIdle(item.id)) {
-            skippedCount += 1;
-            break;
-          }
+        case "export":
+          (toExport[filepath] ??= []).push(item.id);
+          break;
+        case "import":
           toImport.push(syncStatus);
           break;
-        case SyncCode.NeedDiff:
-          if (isProtected) {
-            // Both an auto-merge and a diff dialog write the note (reloading the
-            // live editor) and the dialog steals focus — never do that to the
-            // note you're focused on. Defer to the next focused, idle tick.
-            skippedCount += 1;
-            break;
-          }
-          // U2b: both sides changed — try a 3-way auto-merge against the stored
-          // baseline first; only fall back to the manual diff dialog on a real
-          // (overlapping) conflict.
-          if (await tryAutoMerge(item, mdStatusMap[item.id], syncStatus)) {
-            // merged cleanly + applied to both sides; nothing to resolve
-          } else {
+        case "merge":
+          // U2b: both sides changed. Try a 3-way auto-merge against the stored
+          // baseline; only a real (overlapping) conflict needs the diff dialog.
+          if (!(await tryAutoMerge(item, mdStatusMap[item.id], syncStatus))) {
             toDiff.push(syncStatus);
           }
           break;
@@ -272,6 +291,13 @@ async function callSyncing(
         filepath,
         itemIDs,
         itemIDs.map((id) => mdStatusMap[id].meta!),
+        // What each file held when we decided the note was ahead of it.
+        Object.fromEntries(
+          itemIDs.map((id) => [
+            id,
+            mdStatusMap[id].meta ? mdStatusMap[id].content : null,
+          ]),
+        ),
       );
       i += 1;
     }
@@ -285,7 +311,15 @@ async function callSyncing(
         progress: ((i - 1) / totalCount) * 100,
       });
       const item = Zotero.Items.get(syncStatus.itemID);
-      const filepath = jointPath(syncStatus.path, syncStatus.filename);
+      // Re-read the record and the file rather than trusting the snapshot from
+      // the compare: the note may have been unlinked, or its file renamed or
+      // deleted, while earlier notes in this pass were being processed.
+      if (!item || !addon.api.sync.isSyncNote(item.id)) {
+        continue;
+      }
+      const { path, filename } = addon.api.sync.getSyncStatus(item.id);
+      const filepath = jointPath(path, filename);
+      const mdStatus = await addon.api.sync.getMDStatus(filepath);
       // U23: `ignoreVersion` — `fromMD`'s own "the target note seems to be
       // newer than the file, import anyway?" prompt compares the file's
       // `version` against the note's, and since v1.0.102 the file's `version`
@@ -299,6 +333,8 @@ async function callSyncing(
       const imported = await addon.api.$import.fromMD(filepath, {
         noteId: item.id,
         ignoreVersion: true,
+        automatic: true,
+        mdStatus,
       });
       // Only refresh the file's metadata if the import actually happened. A
       // bailed-out import (cancelled prompt, unreadable file) used to fall
@@ -306,11 +342,9 @@ async function callSyncing(
       // note back over the file — silently destroying the external edit that
       // triggered the import in the first place.
       if (imported) {
-        await addon.api.$export.syncMDBatch(
-          syncStatus.path,
-          [item.id],
-          [mdStatusMap[item.id].meta!],
-        );
+        await addon.api.$export.syncMDBatch(path, [item.id], [mdStatus.meta!], {
+          [item.id]: mdStatus.content,
+        });
       }
       i += 1;
     }
@@ -359,77 +393,38 @@ async function callSyncing(
   } finally {
     progress?.startCloseTimer(5000);
   }
-  addon.data.sync.lock = false;
 }
 
-/**
- * U23: is this note's .md file being edited right now by something else?
- *
- * True when the file's mtime is within the last `sync.externalEditQuietSeconds`
- * (default 15). Obsidian autosaves every couple of seconds while you type, so a
- * very recent mtime means an editor is mid-edit — and a sync that writes into
- * that window is what produced the file-swapping fight: Obsidian reloads the
- * note (cursor to the top) and its automatic merge can drop your keystrokes in
- * the wrong place, including into the YAML front matter.
- *
- * Fails open. Any missing/unreadable file, an mtime in the future (clock skew),
- * or a disabled guard returns false, so a doubt can only ever cost the old
- * behaviour, never a silently skipped sync. Note this also skips the tick right
- * after Zotero's OWN export, which is harmless — nothing has changed since.
- */
-async function isExternallyBusy(syncStatus: SyncStatus): Promise<boolean> {
-  const quietSeconds = Number(getPref("sync.externalEditQuietSeconds") ?? 15);
-  if (!(quietSeconds > 0)) {
-    return false;
-  }
-  const filepath = jointPath(syncStatus.path, syncStatus.filename);
-  try {
-    const mtime = (await IOUtils.stat(filepath)).lastModified || 0;
-    if (!mtime) {
-      return false;
-    }
-    const age = Date.now() - mtime;
-    return age >= 0 && age < quietSeconds * 1000;
-  } catch (e) {
-    return false;
-  }
-}
-
-/**
- * Conservative fast path for the sync compare loop. Returns true only when both
- * the MD file and the note are provably unchanged since the last sync, so the
- * caller can treat the note as UpToDate without reading/parsing the file.
- *
- * Safety invariant: returns true ONLY on positive "unchanged" signals
- * (file mtime identical to last sync AND note md5 identical to last sync). Any
- * missing baseline, missing/unreadable file, differing mtime, or differing note
- * hash returns false → caller does the full compare. It therefore can produce a
- * false "do a full compare" (harmless, just the old cost) but never a false
- * "unchanged" (which would miss a real change).
- */
-async function isFastUpToDate(
-  noteItem: Zotero.Item,
+/** The .md file's mtime, or undefined when it is missing or unreadable. */
+async function getFileMtime(
   syncStatus: SyncStatus,
-): Promise<boolean> {
-  // No mtime baseline yet (pre-U2 record, or first sync) → full compare.
-  if (!syncStatus.mdModified) {
-    return false;
-  }
-  const filepath = jointPath(syncStatus.path, syncStatus.filename);
-  let fileMtime: number;
+): Promise<number | undefined> {
   try {
-    fileMtime = (await IOUtils.stat(filepath)).lastModified || 0;
+    return (
+      (await IOUtils.stat(jointPath(syncStatus.path, syncStatus.filename)))
+        .lastModified || undefined
+    );
   } catch (e) {
-    // Missing/unreadable → let getMDStatus + doCompare decide.
-    return false;
+    return undefined;
   }
-  // MD file changed on disk since last sync → full compare.
-  if (fileMtime !== syncStatus.mdModified) {
-    return false;
+}
+
+/**
+ * MD5 of a note's HTML, recomputed only when the HTML changed. Keyed on the
+ * text itself rather than `version`/`dateModified`: a local edit does not bump
+ * `version`, and `dateModified` has one-second resolution, so either could
+ * report a changed note as unchanged.
+ */
+const noteMd5Cache = new Map<number, { html: string; md5: string }>();
+function getNoteMd5(noteItem: Zotero.Item): string {
+  const html = noteItem.getNote();
+  const cached = noteMd5Cache.get(noteItem.id);
+  if (cached?.html === html) {
+    return cached.md5;
   }
-  // MD unchanged; confirm the note side is also unchanged.
-  const noteMd5 = Zotero.Utilities.Internal.md5(noteItem.getNote(), false);
-  return noteMd5 === syncStatus.noteMd5;
+  const md5 = Zotero.Utilities.Internal.md5(html, false);
+  noteMd5Cache.set(noteItem.id, { html, md5 });
+  return md5;
 }
 
 /** Persist the MD file mtime baseline used by {@link isFastUpToDate}. */
@@ -461,6 +456,7 @@ async function tryAutoMerge(
   if (base === undefined || !mdStatus) {
     return false; // no common ancestor → cannot 3-way merge
   }
+  const noteHTML = noteItem.getNote();
   try {
     // mine: the note as an MD body, in the same representation as baseMd.
     const mineFull = await addon.api.convert.note2md(
@@ -487,87 +483,25 @@ async function tryAutoMerge(
     const parsed = await addon.api.convert.md2note(
       { ...mdStatus, content: merged.text },
       noteItem,
-      { isImport: true },
+      { isImport: true, automatic: true },
     );
+    if (noteItem.getNote() !== noteHTML) {
+      // Edited while we were merging. Leave both sides for the next pass
+      // instead of overwriting the edit or raising a dialog about it.
+      return true;
+    }
     noteItem.setNote(noteStatus.meta + parsed + noteStatus.tail);
     // skipBN so this write doesn't re-trigger onSyncing via the modify notifier.
     await noteItem.saveTx({ notifierData: { skipBN: true } });
-    await addon.api.$export.syncMDBatch(syncStatus.path, [noteItem.id]);
+    await addon.api.$export.syncMDBatch(
+      syncStatus.path,
+      [noteItem.id],
+      undefined,
+      { [noteItem.id]: theirs },
+    );
     return true;
   } catch (e) {
     ztoolkit.log("tryAutoMerge failed; falling back to diff", e);
     return false;
   }
-}
-
-async function doCompare(
-  noteItem: Zotero.Item,
-  mdStatus: MDStatus,
-): Promise<SyncCode> {
-  const syncStatus = addon.api.sync.getSyncStatus(noteItem.id);
-  // No file found
-  if (!mdStatus.meta) {
-    // lastsync === 0 means this is the first export — create the file.
-    // lastsync > 0 means the file existed before but was deleted — do not recreate.
-    return syncStatus.lastsync === 0 ? SyncCode.NoteAhead : SyncCode.UpToDate;
-  }
-  // File meta is unavailable (no front matter, or no version field)
-  const mdVersion = getMetaField(mdStatus.meta, "version");
-  if (mdVersion === undefined || Number(mdVersion) < 0) {
-    return SyncCode.NeedDiff;
-  }
-  let MDAhead = false;
-  let noteAhead = false;
-  const md5 = Zotero.Utilities.Internal.md5(mdStatus.content, false);
-  const noteMd5 = Zotero.Utilities.Internal.md5(noteItem.getNote(), false);
-  // MD5 doesn't match (md side change)
-  if (md5 !== syncStatus.md5) {
-    MDAhead = true;
-  }
-  // MD5 doesn't match (note side change)
-  if (noteMd5 !== syncStatus.noteMd5) {
-    noteAhead = true;
-  }
-  // Note version doesn't match (note side change)
-  // This might be unreliable when Zotero account is not login
-  //
-  // U23: only a FALLBACK now, used when there is no note hash to compare
-  // against (a first sync, or a sync record from before hashes were stored).
-  // When a baseline exists the two md5s already answer "did either side
-  // change?" precisely, and `version` answered it wrongly: the export that
-  // follows an import bumps the note's version but writes back the body it just
-  // read, so the file's `version` legitimately trails the note's. Treating that
-  // as "note ahead" re-exported the whole file on every tick — the rewrite that
-  // was reloading the note in Obsidian and moving the cursor.
-  if (!syncStatus.noteMd5 && Number(mdVersion) !== noteItem.version) {
-    noteAhead = true;
-  }
-  if (noteAhead && MDAhead) {
-    return SyncCode.NeedDiff;
-  } else if (noteAhead) {
-    return SyncCode.NoteAhead;
-  } else if (MDAhead) {
-    return SyncCode.MDAhead;
-  } else {
-    // const maxLastModifiedPeriod = 3000;
-    // if (
-    //   mdStatus.lastmodify &&
-    //   syncStatus.lastsync &&
-    //   // If the file is modified after the last sync, it's ahead
-    //   Math.abs(mdStatus.lastmodify.getTime() - syncStatus.lastsync) >
-    //     maxLastModifiedPeriod
-    // ) {
-    //   return SyncCode.MDAhead;
-    // } else {
-    //   return SyncCode.UpToDate;
-    // }
-    return SyncCode.UpToDate;
-  }
-}
-
-enum SyncCode {
-  UpToDate = 0,
-  NoteAhead,
-  MDAhead,
-  NeedDiff,
 }

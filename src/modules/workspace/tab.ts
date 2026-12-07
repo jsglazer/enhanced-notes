@@ -15,6 +15,6 @@ function scrollTabEditorTo(
     `#${tab.id} > bn-workspace`,
   );
   if (!workspace) return;
-  // @ts-ignore
+  // @ts-ignore custom element member missing from the types
   workspace.scrollEditorTo(options);
 }

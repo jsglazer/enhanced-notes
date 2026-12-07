@@ -66,9 +66,9 @@ export function openNotePreview(
           const heightKey = "--details-height";
           if (iframe?.style.getPropertyValue(heightKey)) {
             iframe.style.removeProperty(heightKey);
-            // @ts-ignore
+            // @ts-ignore custom element member missing from the types
             if (details.pinnedPane === key) {
-              // @ts-ignore
+              // @ts-ignore custom element member missing from the types
               details.pinnedPane = "";
             }
           } else {
@@ -76,9 +76,9 @@ export function openNotePreview(
               heightKey,
               `${details!.clientHeight - head!.clientHeight - 8}px`,
             );
-            // @ts-ignore
+            // @ts-ignore custom element member missing from the types
             details.pinnedPane = key;
-            // @ts-ignore
+            // @ts-ignore custom element member missing from the types
             details.scrollToPane(key);
           }
         },
@@ -165,7 +165,7 @@ function scrollPreviewEditorTo(
   const editor = workspace.getPreviewEditor(item.id);
   if (!editor) return;
   const section = editor.closest("item-pane-custom-section");
-  // @ts-ignore
+  // @ts-ignore custom element member missing from the types
   getItemDetails(editor)?.scrollToPane(section.dataset.pane);
   if (typeof options.lineIndex === "number") {
     addon.api.editor.scroll(editor._editorInstance, options.lineIndex);

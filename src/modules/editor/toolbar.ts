@@ -7,6 +7,7 @@ import {
 } from "../../utils/editor";
 import { getString } from "../../utils/locale";
 import { showHint } from "../../utils/hint";
+import { runSyncExclusive } from "../sync/hooks";
 import { sanitizeFilename } from "../template/filters";
 import { fileExists, jointPath } from "../../utils/str";
 import { slice } from "../../utils/str";
@@ -118,7 +119,7 @@ export async function initEditorToolbar(editor: Zotero.EditorInstance) {
     ".toolbar .end .dropdown .toolbar-button",
   ) as HTMLDivElement;
 
-  const MutationObserver = // @ts-ignore
+  const MutationObserver = // @ts-ignore the iframe window type lacks constructors
     _window.MutationObserver as typeof window.MutationObserver;
   const observer = new MutationObserver((mutations) => {
     mutations.forEach(async (mutation) => {
@@ -337,7 +338,7 @@ async function registerEditorToolbarPopup(
               classList: ["option"],
               properties: {
                 id: props.id,
-                innerHTML:
+                textContent:
                   slice((props.prefix || "") + props.text, 50) +
                   (props.suffix || ""),
                 title: "",
@@ -439,12 +440,24 @@ async function offerToRenameSyncedFile(
   }
 
   try {
-    await IOUtils.move(oldPath, newPath, { noOverwrite: true });
-    // Point the sync record at the new file, or the next sync would recreate
-    // the old name and leave two copies of the note in the vault.
-    addon.api.sync.updateSyncStatus(noteItem.id, {
-      ...status,
-      filename: target,
+    // Wait for any running sync pass: moving the file under it would make the
+    // file look deleted halfway through an import.
+    await runSyncExclusive(async () => {
+      // The pass we waited for may have updated the record.
+      const current = addon.api.sync.getSyncStatus(noteItem.id);
+      if (
+        !addon.api.sync.isSyncNote(noteItem.id) ||
+        jointPath(current.path, current.filename) !== oldPath
+      ) {
+        throw new Error("the sync record changed while waiting to rename");
+      }
+      await IOUtils.move(oldPath, newPath, { noOverwrite: true });
+      // Point the sync record at the new file, or the next sync would recreate
+      // the old name and leave two copies of the note in the vault.
+      addon.api.sync.updateSyncStatus(noteItem.id, {
+        ...current,
+        filename: target,
+      });
     });
     showHint(`File renamed to "${target}"`);
   } catch (err) {

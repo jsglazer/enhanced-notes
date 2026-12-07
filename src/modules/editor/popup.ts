@@ -238,7 +238,7 @@ function updateEditorImagePopup(editor: Zotero.EditorInstance) {
                 const newWidth = parseFloat(
                   _window.prompt(
                     getString("editor-resizeImage-prompt"),
-                    // @ts-ignore
+                    // @ts-ignore only a NodeSelection has `node`; the caller checks for it
                     getEditorCore(editor).view.state.selection.node?.attrs
                       ?.width,
                   ) || "",

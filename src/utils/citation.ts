@@ -31,7 +31,7 @@ export async function parseCitationHTML(
         prefix: args[i].prefix || "",
         suffix: args[i].suffix || "",
       };
-      // @ts-ignore
+      // @ts-ignore missing from zotero-types
       const itemData = Zotero.Utilities.Item.itemToCSLJSON(item);
       const citation = {
         citationItems: [
