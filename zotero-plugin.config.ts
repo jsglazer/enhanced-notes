@@ -1,11 +1,21 @@
+import { readFile, writeFile } from "node:fs/promises";
 import pkg from "./package.json";
 import { defineConfig } from "zotero-plugin-scaffold";
-import { replaceInFile } from "replace-in-file";
 import { bundleTypes } from "./scripts/types/bundleTypes.mjs";
 
 const TEST_PREFS = {};
 // Disable user guide, keep in sync with src/modules/userGuide.ts
 TEST_PREFS[`${pkg.config.prefsPrefix}.latestTourVersion`] = 1;
+
+// Keep the README's "Latest Version" line, if it has one, on the built version.
+async function updateReadmeVersion(version: string, link: string) {
+  const readme = await readFile("README.md", "utf8");
+  const updated = readme.replace(
+    /^ {2}- \[Latest Version.*/gm,
+    () => `  - [Latest Version: ${version}](${link})`,
+  );
+  if (updated !== readme) await writeFile("README.md", updated);
+}
 
 export default defineConfig({
   source: ["src", "addon"],
@@ -59,11 +69,7 @@ export default defineConfig({
     hooks: {
       "build:bundle": async (ctx) => {
         await Promise.all([
-          replaceInFile({
-            files: ["README.md"],
-            from: /^ {2}- \[Latest Version.*/gm,
-            to: `  - [Latest Version: ${ctx.version}](${ctx.xpiDownloadLink})`,
-          }) as Promise<any>,
+          updateReadmeVersion(ctx.version, ctx.xpiDownloadLink),
           bundleTypes(),
         ]);
         return;

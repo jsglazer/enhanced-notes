@@ -1,6 +1,6 @@
 {
   "name": "zotero-enhanced-notes",
-  "version": "1.0.113",
+  "version": "1.0.114",
   "description": "A Zotero plugin to expand the capability of notes and sync notes to other locations. This is an independently maintained fork of windingwind's excellent zotero-better-notes plugin, reusing substantial portions of its codebase.",
   "config": {
     "addonName": "Enhanced Notes",
@@ -49,7 +49,7 @@
     "highlight.js": "^11.12.0",
     "html-docx-js": "^0.3.1",
     "katex": "^0.16.22",
-    "linkedom": "^0.18.11",
+    "linkedom": "^0.18.15",
     "liquidjs": "^10.27.0",
     "path-browserify": "^1.0.1",
     "prosemirror-inputrules": "^1.5.1",
@@ -81,8 +81,8 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.6",
     "@types/path-browserify": "^1.0.3",
-    "@typescript-eslint/eslint-plugin": "^6.21.0",
-    "@typescript-eslint/parser": "^6.21.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "chokidar-cli": "^3.0.0",
     "concurrently": "^10.0.7",
     "cross-env": "^10.1.0",
@@ -94,7 +94,6 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-transform": "^1.12.7",
     "prosemirror-view": "^1.40.1",
-    "replace-in-file": "^9.0.0",
     "typescript": "^5.9.3",
     "xslt3": "^2.7.0",
     "zotero-plugin-scaffold": "^0.9.4",
@@ -137,7 +136,14 @@
           "ignoreRestArgs": true
         }
       ],
-      "@typescript-eslint/no-non-null-assertion": "off"
+      "@typescript-eslint/no-non-null-assertion": "off",
+      "@typescript-eslint/no-unused-expressions": "off",
+      "@typescript-eslint/no-require-imports": [
+        "error",
+        {
+          "allowAsImport": true
+        }
+      ]
     },
     "ignorePatterns": [
       "**/build/**",
@@ -182,6 +188,11 @@
       "before:init": "npm run lint",
       "after:bump": "npm run build",
       "after:release": "echo Successfully released ${name} v${version} to ${repo.repository}."
+    }
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2": "^12.0.0"
     }
   }
 }
