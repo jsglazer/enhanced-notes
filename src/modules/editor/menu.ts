@@ -9,6 +9,11 @@ import {
 import { getString } from "../../utils/locale";
 import { getEditorCore } from "../../utils/editor";
 import { getEditorWindow } from "./adapter";
+import { menuElementProps, type EditorMenuOptions } from "./menuElement";
+
+function appendMenu(popup: Element, options: EditorMenuOptions) {
+  ztoolkit.UI.appendElement(menuElementProps(options, Zotero.isMac), popup);
+}
 
 export function initEditorMenu(editor: Zotero.EditorInstance) {
   const makeId = (key: string) =>
@@ -31,7 +36,7 @@ export function initEditorMenu(editor: Zotero.EditorInstance) {
         });
 
       if (isImageAtCursor(editor)) {
-        ztoolkit.Menu.register(editor._popup, {
+        appendMenu(editor._popup, {
           tag: "menuitem",
           id: makeId("resizeImage"),
           classList: [config.addonRef],
@@ -55,7 +60,7 @@ export function initEditorMenu(editor: Zotero.EditorInstance) {
       const currentLine = getLineAtCursor(editor);
       const currentSection = (await getSectionAtCursor(editor)) || "";
 
-      ztoolkit.Menu.register(editor._popup, {
+      appendMenu(editor._popup, {
         tag: "menu",
         id: makeId("copyMenus"),
         classList: [config.addonRef],

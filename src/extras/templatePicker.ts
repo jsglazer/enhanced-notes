@@ -66,7 +66,7 @@ function initTable() {
     .setProp("getRowCount", () => templateData.length)
     .setProp("getRowData", getRowData)
     .setProp("getRowString", (index) => templateData[index] || "")
-    .setProp("onActivate", (_e: MouseEvent) => {
+    .setProp("onActivate", (_e) => {
       accept();
       window.close();
       return true;
