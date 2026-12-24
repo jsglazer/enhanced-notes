@@ -55,6 +55,7 @@ const targets = [
   ["src/modules/colorLabelsServer.ts", "colorLabelsServer.cjs"],
   ["src/modules/template/data.ts", "templateData.cjs"],
   ["src/modules/editor/menuElement.ts", "menuElement.cjs"],
+  ["src/utils/htmlDocx.ts", "htmlDocx.cjs"],
 ];
 
 // The toolkit needs a running Zotero at import time. The modules under test
