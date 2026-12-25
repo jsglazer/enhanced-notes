@@ -17,7 +17,7 @@ A Zotero plugin to expand the capability of notes and to sync notes to other loc
 | Shortcut | Action                                 |
 | -------- | -------------------------------------- |
 | `⌃⌥L`    | Open the Link Creator                  |
-| `⌃⌥S`    | Run sync (syncs all notes immediately) |
+| `⌃⌥S`    | Run sync (syncs all notes immediately; a file changed in the last 15 seconds is imported but not written to) |
 | `⌃⌥M`    | Open Sync Manager                      |
 | `⌃⌥T`    | Open Template Editor                   |
 | `⌃⌥P`    | Open Zotero Plugins window             |

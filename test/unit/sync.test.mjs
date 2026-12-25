@@ -160,6 +160,102 @@ test("a note edit is exported, and a file edit is imported", async () => {
   assert.equal(note.getNote(), wrap("from obsidian"));
 });
 
+/** A sync the user started; returns the final line of the progress window. */
+async function manualSync() {
+  let line;
+  ztoolkit.ProgressWindow = class {
+    createLine() {
+      return this;
+    }
+    show() {
+      return this;
+    }
+    changeLine({ text }) {
+      line = text;
+    }
+    startCloseTimer() {}
+  };
+  addon.data.locale = {
+    current: { formatMessagesSync: ([{ id }]) => [{ value: id }] },
+  };
+  await callSyncing([note], { quiet: false, skipActive: false });
+  return line;
+}
+
+test("a manual sync imports a just-saved file without writing to it", async () => {
+  reset();
+  // The converter would tidy this up on the way back out.
+  const text = fileText("from obsidian  \n\n");
+  const now = Date.now();
+  write(FILE, text, now);
+  addon.api.convert.note2md = (
+    (original) =>
+    async (...args) => {
+      counts.exports = (counts.exports ?? 0) + 1;
+      return original(...args);
+    }
+  )(addon.api.convert.note2md);
+
+  await callSyncing([note]); // automatic: still waits
+  assert.equal(note.getNote(), wrap("base"));
+
+  assert.doesNotMatch(await manualSync(), /skipped/);
+  assert.equal(note.getNote(), wrap("from obsidian"));
+  assert.deepEqual(read(FILE), { text, mtime: now });
+  assert.equal(counts.exports, undefined);
+
+  // Both sides now agree, also once the file is no longer fresh.
+  files.get(FILE).mtime = OLD + 1;
+  await callSyncing([note]);
+  assert.equal(note.saves, 1);
+  assert.equal(read(FILE).text, text);
+
+  // Later edits on either side go the right way, without a conflict.
+  write(FILE, fileText("again"), Date.now());
+  await manualSync();
+  assert.equal(note.getNote(), wrap("again"));
+  files.get(FILE).mtime = OLD + 2;
+  note.setNote(wrap("zotero edit"));
+  await callSyncing([note]);
+  assert.equal(read(FILE).text, fileText("zotero edit"));
+  assert.equal(counts.diff, 0);
+});
+
+test("a save made during a manual import is picked up by the next one", async () => {
+  reset();
+  write(FILE, fileText("one"), Date.now());
+  const md2note = addon.api.convert.md2note;
+  addon.api.convert.md2note = async (status) => {
+    write(FILE, fileText("two"), Date.now() + 1);
+    return md2note(status);
+  };
+  try {
+    await manualSync();
+  } finally {
+    addon.api.convert.md2note = md2note;
+  }
+  assert.equal(note.getNote(), wrap("one"));
+  await manualSync();
+  assert.equal(note.getNote(), wrap("two"));
+  assert.equal(counts.diff, 0);
+});
+
+test("a manual sync does not export to, or merge into, a just-saved file", async () => {
+  for (const body of ["base", "from obsidian"]) {
+    reset();
+    const now = Date.now();
+    write(FILE, fileText(body), now);
+    note.setNote(wrap("from zotero"));
+    assert.match(
+      await manualSync(),
+      /\] 1 skipped \(file changed seconds ago\)$/,
+    );
+    assert.equal(note.getNote(), wrap("from zotero"));
+    assert.deepEqual(read(FILE), { text: fileText(body), mtime: now });
+    assert.equal(counts.diff, 0);
+  }
+});
+
 test("M2: a save during the conversion is not overwritten or baselined", async () => {
   reset();
   note.setNote(wrap("from zotero"));

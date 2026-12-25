@@ -118,6 +118,9 @@ async function runSyncPass(
   if (!addon?.data.alive) {
     return;
   }
+  // Started by the user (shortcut, sync manager, note info window). Taken before
+  // development mode turns `quiet` off.
+  const manual = !quiet && !skipActive && !background;
   // Always log in development mode
   if (addon.data.env === "development") {
     quiet = false;
@@ -125,6 +128,8 @@ async function runSyncPass(
   let progress;
   try {
     let skippedCount = 0;
+    // The part of `skippedCount` that was left alone because the file is fresh.
+    let recentCount = 0;
     if (!items) {
       items = Zotero.Items.get(await addon.api.sync.getSyncNoteIds());
     } else {
@@ -195,6 +200,8 @@ async function runSyncPass(
     // Export items of same dir in batch
     const toExport = {} as Record<string, number[]>;
     const toImport: SyncStatus[] = [];
+    // Notes in `toImport` whose file must not be written to in this pass.
+    const freshImports = new Set<number>();
     const toDiff: SyncStatus[] = [];
     const mdStatusMap = {} as Record<number, MDStatus>;
     let i = 1;
@@ -216,13 +223,19 @@ async function runSyncPass(
       // characters you were typing; an import would read a half-typed line.
       // Treated as UpToDate so the switch below does nothing; the next tick
       // picks it up once the file has been quiet.
+      //
+      // A manual sync still compares a fresh file, because "bring over what I
+      // just wrote" is usually why it was started. It may import, but anything
+      // that writes to the file is held back below.
       const mtime = await getFileMtime(syncStatus);
       const quietSeconds = Number(
         getPref("sync.externalEditQuietSeconds") ?? 15,
       );
-      if (isRecentEdit(mtime, quietSeconds, Date.now())) {
+      const isRecent = isRecentEdit(mtime, quietSeconds, Date.now());
+      if (isRecent && !manual) {
         compareResult = SyncCode.UpToDate;
         skippedCount += 1;
+        recentCount += 1;
       } else if (isFastUpToDate(mtime, () => getNoteMd5(item), syncStatus)) {
         compareResult = SyncCode.UpToDate;
       } else {
@@ -244,9 +257,14 @@ async function runSyncPass(
         }
       }
       const isProtected = activeNoteIds.includes(item.id);
-      switch (
-        decideAction(compareResult, isProtected, () => isEditorIdle(item.id))
-      ) {
+      const action = decideAction(compareResult, isProtected, () =>
+        isEditorIdle(item.id),
+      );
+      const writesFile = action === "export" || action === "merge";
+      if (isRecent && writesFile) {
+        recentCount += 1;
+      }
+      switch (isRecent && writesFile ? "defer" : action) {
         case "defer":
           skippedCount += 1;
           break;
@@ -255,6 +273,9 @@ async function runSyncPass(
           break;
         case "import":
           toImport.push(syncStatus);
+          if (isRecent) {
+            freshImports.add(item.id);
+          }
           break;
         case "merge":
           // U2b: both sides changed. Try a 3-way auto-merge against the stored
@@ -317,8 +338,11 @@ async function runSyncPass(
       if (!item || !addon.api.sync.isSyncNote(item.id)) {
         continue;
       }
-      const { path, filename } = addon.api.sync.getSyncStatus(item.id);
+      const current = addon.api.sync.getSyncStatus(item.id);
+      const { path, filename } = current;
       const filepath = jointPath(path, filename);
+      // Before the read, so a save landing during it is still seen as new.
+      const importMtime = await getFileMtime(current);
       const mdStatus = await addon.api.sync.getMDStatus(filepath);
       // U23: `ignoreVersion` — `fromMD`'s own "the target note seems to be
       // newer than the file, import anyway?" prompt compares the file's
@@ -341,7 +365,19 @@ async function runSyncPass(
       // straight through to this export, which would then write the UNCHANGED
       // note back over the file — silently destroying the external edit that
       // triggered the import in the first place.
-      if (imported) {
+      if (imported && freshImports.has(item.id)) {
+        // Someone may still be typing in the file, so only record that both
+        // sides now agree on the body that was imported. A save made since then
+        // shows up as a plain file change in the next pass.
+        addon.api.sync.updateSyncStatus(item.id, {
+          ...current,
+          md5: Zotero.Utilities.Internal.md5(mdStatus.content, false),
+          noteMd5: getNoteMd5(item),
+          lastsync: new Date().getTime(),
+          mdModified: importMtime,
+          baseMd: mdStatus.content,
+        });
+      } else if (imported) {
         await addon.api.$export.syncMDBatch(path, [item.id], [mdStatus.meta!], {
           [item.id]: mdStatus.content,
         });
@@ -376,15 +412,21 @@ async function runSyncPass(
     }
     const syncCount =
       Object.keys(toExport).length + toImport.length + toDiff.length;
+    // "Up To Date" would be wrong next to a skipped note: it may well not be.
+    const results: string[] = [];
+    if (syncCount) {
+      results.push(`${syncCount} ${getString("sync-running-hint-synced")}`);
+    } else if (!skippedCount) {
+      results.push(getString("sync-running-hint-upToDate"));
+    }
+    if (skippedCount) {
+      results.push(
+        `${skippedCount} skipped` +
+          (recentCount ? " (file changed seconds ago)" : ""),
+      );
+    }
     progress?.changeLine({
-      text:
-        (syncCount
-          ? `[${getString(
-              "sync-running-hint-finish",
-            )}] ${syncCount} ${getString("sync-running-hint-synced")}`
-          : `[${getString("sync-running-hint-finish")}] ${getString(
-              "sync-running-hint-upToDate",
-            )}`) + (skippedCount ? `, ${skippedCount} skipped.` : ""),
+      text: `[${getString("sync-running-hint-finish")}] ${results.join(", ")}`,
       progress: 100,
     });
   } catch (e) {
