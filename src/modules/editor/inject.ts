@@ -27,8 +27,8 @@ export async function injectEditorScripts(win: Window) {
 // Zotero's own `note-editor/editor.css` bundles a KaTeX stylesheet, fonts
 // included, but an older one whose class names no longer match ours. So the
 // rules (not the fonts) of the plugin's katex.min.css are inlined below. The
-// chrome pages (template editor, print template, link-creator preview) load the
-// same file with a normal <link>.
+// chrome pages (template editor, print template) load the same file with a normal
+// <link>; the link-creator preview is not one, see `notePreview.ts`.
 
 export async function injectEditorCSS(win: Window) {
   const katexCSS = scopeKatexCSS(

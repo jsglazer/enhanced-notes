@@ -31,8 +31,6 @@ function initZToolkit(_ztoolkit: ReturnType<typeof createZToolkit>) {
   _ztoolkit.basicOptions.log.disableConsole = env === "production";
   _ztoolkit.UI.basicOptions.ui.enableElementJSONLog = env === "development";
   _ztoolkit.UI.basicOptions.ui.enableElementDOMLog = env === "development";
-  _ztoolkit.basicOptions.debug.disableDebugBridgePassword =
-    env === "development";
   _ztoolkit.ProgressWindow.setIconURI(
     "default",
     `chrome://${config.addonRef}/content/icons/favicon.png`,

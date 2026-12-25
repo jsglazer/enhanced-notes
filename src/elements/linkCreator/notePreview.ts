@@ -3,6 +3,46 @@ import { VirtualizedTableHelper } from "zotero-plugin-toolkit";
 import { PluginCEBase } from "../base";
 import TreeModel = require("tree-model");
 import { waitUtilAsync } from "../../utils/wait";
+import { embedKatexFonts } from "../../modules/editor/katexCSS";
+
+const CSS_ROOT = `chrome://${config.addonRef}/content/lib/css/`;
+const styledDocuments = new WeakSet<Document>();
+let katexSheet: Promise<string> | undefined;
+
+/**
+ * The preview holds note content, so it is an unprivileged page, and Zotero
+ * refuses it any <link> or font from a chrome: address. The sheets are attached
+ * from this side instead, with KaTeX's fonts embedded. They stay when the page's
+ * content is replaced.
+ */
+async function loadStyleSheets(win: Window) {
+  if (styledDocuments.has(win.document)) {
+    return;
+  }
+  styledDocuments.add(win.document);
+  const { windowUtils } = win as any;
+  const load = (uri: string) =>
+    windowUtils.loadSheetUsingURIString(uri, windowUtils.AUTHOR_SHEET);
+  load("chrome://zotero-platform/content/zotero.css");
+  load(`${CSS_ROOT}github-markdown.css`);
+  try {
+    katexSheet ??= getKatexSheet();
+    load(await katexSheet);
+  } catch (e) {
+    // Closed while loading, or a missing file: formulas stay unstyled
+    ztoolkit.log("Link preview: KaTeX styles not loaded", e);
+  }
+}
+
+async function getKatexSheet() {
+  const css = await (await fetch(`${CSS_ROOT}katex.min.css`)).text();
+  const embedded = await embedKatexFonts(
+    css,
+    async (path) =>
+      new Uint8Array(await (await fetch(CSS_ROOT + path)).arrayBuffer()),
+  );
+  return `data:text/css;charset=utf-8,${encodeURIComponent(embedded)}`;
+}
 
 export class NotePreview extends PluginCEBase {
   _item?: Zotero.Item;
@@ -39,24 +79,10 @@ export class NotePreview extends PluginCEBase {
 
     const activeElement = document.activeElement as HTMLElement;
 
+    loadStyleSheets(iframe.contentWindow!);
     iframe!.contentDocument!.documentElement.innerHTML = `<html>
     <head>
       <title></title>
-      <link
-        rel="stylesheet"
-        type="text/css"
-        href="chrome://zotero-platform/content/zotero.css"
-      />
-      <link
-        rel="stylesheet"
-        type="text/css"
-        href="chrome://${config.addonRef}/content/lib/css/github-markdown.css"
-      />
-      <link
-        rel="stylesheet"
-        href="chrome://${config.addonRef}/content/lib/css/katex.min.css"
-        crossorigin="anonymous"
-      />
       <style>
         html {
           color-scheme: light dark;
