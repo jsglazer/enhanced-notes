@@ -28,7 +28,7 @@ function initMarkdownPastePlugin(plugins: readonly Plugin[]) {
     new Plugin({
       key,
       props: {
-        handlePaste: (view, event, slice) => {
+        handlePaste: (view, event, slice, forcedPlain) => {
           if (!event.clipboardData) {
             return false;
           }
@@ -40,6 +40,7 @@ function initMarkdownPastePlugin(plugins: readonly Plugin[]) {
               view,
               event,
               slice,
+              forcedPlain,
             ]);
           }
 
