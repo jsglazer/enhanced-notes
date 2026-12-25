@@ -46,7 +46,8 @@ import { showSyncDiff } from "./modules/sync/diffWindow";
 import { showSyncInfo } from "./modules/sync/infoWindow";
 import { showSyncManager } from "./modules/sync/managerWindow";
 import { showTemplateEditor } from "./modules/template/editorWindow";
-import { getEditorInstances, getEditorItem } from "./modules/editor/adapter";
+import { getActiveEditor } from "./modules/editor/activeEditor";
+import { getEditorItem } from "./modules/editor/adapter";
 import {
   createNoteFromTemplate,
   createNoteFromMD,
@@ -421,12 +422,12 @@ const onCopyItemFilePath = copyItemFilePath;
 const onShowUserGuide = showUserGuide;
 
 function onShowLinkCreator() {
-  const editors = getEditorInstances().filter((e) => getEditorItem(e));
-  if (!editors.length) {
-    showHint(getString("alert-linkCreator-emptyNote"));
+  const editor = getActiveEditor();
+  if (!editor) {
+    showHint(getString("alert-linkCreator-noNote"));
     return;
   }
-  const noteItem = getEditorItem(editors[0]);
+  const noteItem = getEditorItem(editor);
   setTimeout(() => openLinkCreator(noteItem), 0);
 }
 

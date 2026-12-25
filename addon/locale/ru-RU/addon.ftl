@@ -101,6 +101,7 @@ alert-notValidParentItemError=Нет валидного родительског
 alert-noFilePathError=Файл для выбранного элемента не найден.
 alert-syncImportedNotes = Синхронизировать импортированные заметки с файлами Markdown?
 alert-linkCreator-emptyNote = Cannot create link from/to an empty note. 
+alert-linkCreator-noNote = Open a note first, then create the link.
 alert-templateEditor-shouldImport = Вы пытаетесь сохранить код шаблона заметки. Хотите импортировать его как шаблон?
 alert-templateEditor-unsaved = You have unsaved changes in the template editor. Do you want to save them?
 

@@ -56,6 +56,7 @@ const targets = [
   ["src/modules/template/data.ts", "templateData.cjs"],
   ["src/modules/editor/menuElement.ts", "menuElement.cjs"],
   ["src/modules/editor/katexCSS.ts", "katexCSS.cjs"],
+  ["src/modules/editor/activeEditor.ts", "activeEditor.cjs"],
   ["src/utils/htmlDocx.ts", "htmlDocx.cjs"],
 ];
 

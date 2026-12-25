@@ -101,6 +101,7 @@ alert-notValidParentItemError = Kein gültiger übergeordneter Eintrag.
 alert-noFilePathError = Keine Datei für das ausgewählte Element gefunden.
 alert-syncImportedNotes = Importierte Notizen mit Markdown-Dateien synchronisiert belassen?
 alert-linkCreator-emptyNote = Kann keinen Link von/zu leerer Notiz erstellen. 
+alert-linkCreator-noNote = Open a note first, then create the link.
 alert-templateEditor-shouldImport = Es scheint als würdest Du versuchen, einen Notizenvorlagen-Freigabecode direkt zu speichern. Möchtest du stattdessen die Vorlage importieren?
 alert-templateEditor-unsaved = Du hast ungespeicherte Änderungen in deinem Vorlagen-Editor. Möchtest Du sie speichern?
 

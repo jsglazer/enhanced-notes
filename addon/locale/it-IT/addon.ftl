@@ -97,6 +97,7 @@ alert-notValidParentItemError = Nessun elemento genitore valido.
 alert-noFilePathError = Nessun file trovato per l'elemento selezionato.
 alert-syncImportedNotes = Si desidera sincronizzare le note importate con i file markdown?
 alert-linkCreator-emptyNote = Non è possibile creare un link da/a una nota vuota. 
+alert-linkCreator-noNote = Open a note first, then create the link.
 alert-templateEditor-shouldImport = Sembra che tu stia cercando di salvare direttamente un codice di condivisione di un template di nota. Vuoi importarlo come template?
 alert-templateEditor-unsaved = You have unsaved changes in the template editor. Do you want to save them?
 

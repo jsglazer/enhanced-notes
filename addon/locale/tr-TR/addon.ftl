@@ -101,6 +101,7 @@ alert-notValidParentItemError = Geçerli ana eser yok.
 alert-noFilePathError = Seçili öge için dosya bulunamadı.
 alert-syncImportedNotes = İçe aktarılmış notları Markdown dosyalarıyla eşitlemede tutmak ister misiniz?
 alert-linkCreator-emptyNote = Boş bir nota/nottan bağlantı oluşturulamaz. note. 
+alert-linkCreator-noNote = Open a note first, then create the link.
 alert-templateEditor-shouldImport = Şablon kodunu doğrudan kaydetmeye çalışıyorsunuz gibi görünüyor. Şablon olarak içe aktarmak ister misiniz?
 alert-templateEditor-unsaved = You have unsaved changes in the template editor. Do you want to save them?
 

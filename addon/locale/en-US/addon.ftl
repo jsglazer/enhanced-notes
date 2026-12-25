@@ -101,6 +101,7 @@ alert-notValidParentItemError = No valid parent item.
 alert-noFilePathError = No file found for the selected item.
 alert-syncImportedNotes = Keep imported notes in sync with Markdown files?
 alert-linkCreator-emptyNote = Cannot create link from/to an empty note. 
+alert-linkCreator-noNote = Open a note first, then create the link.
 alert-templateEditor-shouldImport = Seems like you are trying to directly save a note template share code. Do you want to import it as a template?
 alert-templateEditor-unsaved = You have unsaved changes in the template editor. Do you want to save them?
 

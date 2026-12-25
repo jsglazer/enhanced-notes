@@ -5,6 +5,7 @@
 export type FluentMessageId =
   | 'about-title'
   | 'alert-linkCreator-emptyNote'
+  | 'alert-linkCreator-noNote'
   | 'alert-noFilePathError'
   | 'alert-notValidCollectionError'
   | 'alert-notValidParentItemError'
