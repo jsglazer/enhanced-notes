@@ -55,6 +55,7 @@ const targets = [
   ["src/modules/colorLabelsServer.ts", "colorLabelsServer.cjs"],
   ["src/modules/template/data.ts", "templateData.cjs"],
   ["src/modules/editor/menuElement.ts", "menuElement.cjs"],
+  ["src/modules/editor/katexCSS.ts", "katexCSS.cjs"],
   ["src/utils/htmlDocx.ts", "htmlDocx.cjs"],
 ];
 

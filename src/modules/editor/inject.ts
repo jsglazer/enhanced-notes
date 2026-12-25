@@ -1,5 +1,6 @@
 import { getPref } from "../../utils/prefs";
 import { getFileContent } from "../../utils/str";
+import { scopeKatexCSS } from "./katexCSS";
 
 export async function injectEditorScripts(win: Window) {
   ztoolkit.UI.appendElement(
@@ -23,16 +24,20 @@ export async function injectEditorScripts(win: Window) {
 // time —
 //   "Security Error: Content at resource://zotero/note-editor/editor.html may
 //    not load or link to chrome://enhancednotes/content/lib/css/katex.min.css."
-// It was redundant anyway: Zotero's own `note-editor/editor.css` already
-// bundles the whole KaTeX stylesheet, fonts included, so the rendered formulas
-// were picking up their styling from there regardless. The plugin's copy of
-// katex.min.css stays for the chrome pages that legitimately load it (template
-// editor, print template, link-creator preview).
+// Zotero's own `note-editor/editor.css` bundles a KaTeX stylesheet, fonts
+// included, but an older one whose class names no longer match ours. So the
+// rules (not the fonts) of the plugin's katex.min.css are inlined below. The
+// chrome pages (template editor, print template, link-creator preview) load the
+// same file with a normal <link>.
 
 export async function injectEditorCSS(win: Window) {
-  const baseCSS = await getFileContent(
+  const katexCSS = scopeKatexCSS(
+    await getFileContent(rootURI + "chrome/content/lib/css/katex.min.css"),
+  );
+  const editorCSS = await getFileContent(
     rootURI + "chrome/content/styles/editor.css",
   );
+  const baseCSS = `${katexCSS}\n\n${editorCSS}`;
   // The user's CSS goes in the SAME <style>, after the plugin's own rules, so
   // it always wins on equal specificity. It cannot be a second <style> element:
   // this one is injected with `removeIfExists`, so a re-inject (the font-size
