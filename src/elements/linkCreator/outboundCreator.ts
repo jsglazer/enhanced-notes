@@ -167,16 +167,13 @@ export class OutboundCreator extends PluginCEBase {
   }
 
   getPickedNotesTitle(noteItems?: Zotero.Item[]) {
-    let title = "";
     if (!noteItems?.length) {
-      title = "-";
+      return "-";
     }
-    if (noteItems?.length === 1) {
-      title = noteItems[0].getNoteTitle();
-    } else {
-      title = `${noteItems?.length} notes`;
+    if (noteItems.length === 1) {
+      return noteItems[0].getNoteTitle();
     }
-    return title;
+    return `${noteItems.length} notes`;
   }
 
   updatePickerTitle(noteItems?: Zotero.Item[]) {
